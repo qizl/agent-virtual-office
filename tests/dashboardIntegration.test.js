@@ -712,6 +712,23 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(Object.keys(useOfficeStore.getState().agents).length).toBeGreaterThan(0)
   })
 
+  it('hydrates cancelled plan-drift members without starting historical playback', async () => {
+    const cancelled = envelope(1, {
+      terminal: 'cancelled', quality: 'degraded', quality_detail: 'plan-drifted',
+      execution_state: 'unknown', assignment_state: 'unknown', handoff_state: 'unavailable', handoffs: [],
+      members: [{ ...envelope().snapshot.members[0], status: 'blocked', label: '已取消 · 停止工作' }],
+    })
+    const fetchMock = vi.fn().mockResolvedValue(reply({ ok: true, data: cancelled }))
+    vi.stubGlobal('fetch', fetchMock)
+    cleanup = startDashboardIntegration(useOfficeStore, config)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
+    expect(useOfficeStore.getState().mawMeta).toMatchObject({ terminal: 'cancelled', quality: 'degraded', quality_detail: 'plan-drifted' })
+    expect(Object.values(useOfficeStore.getState().agents)).toHaveLength(1)
+    expect(Object.values(useOfficeStore.getState().agents)[0].status).toBe('blocked')
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes('/api/visualization/state?'))).toBe(true)
+  })
+
   it('client-stales after exactly 120s without valid responses, freezes movement and recovers current facts', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(reply({ ok: true, data: envelope() }))
       .mockRejectedValue(new Error('offline'))

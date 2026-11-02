@@ -1576,9 +1576,9 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
     </div>
   ) : null
 
-  // Bounded degraded channel (legitimate plan revision in progress): the observed
+  // Bounded plan degradation (revision or file drift): the observed
   // members stay visible and the scene names the one provisional fact.
-  const mawDegradedNotice = isMaw && mawMeta?.quality === 'degraded' && mawMeta?.quality_detail === 'plan-revision' ? (
+  const mawDegradedNotice = isMaw && mawMeta?.quality === 'degraded' && ['plan-revision', 'plan-drifted'].includes(mawMeta?.quality_detail) ? (
     <div
       style={{
         position: 'absolute', left: 0, right: 0, top: '6%', textAlign: 'center',
@@ -1586,7 +1586,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         textShadow: '0 1px 0 rgba(255,255,255,0.6)',
       }}
     >
-      {t('maw.planRevision')}
+      {t(mawMeta.quality_detail === 'plan-drifted' ? 'maw.planDrifted' : 'maw.planRevision')}
     </div>
   ) : null
 

@@ -58,3 +58,7 @@ During a live nonterminal workflow, CR-6 keeps the existing 90-second eligibilit
 ## 6. Rollback
 
 Revert the focused source and complete Kit package commits together. Preserve project runtimes, registry state, user changes and previous evidence. No installation, release or remote push is authorized.
+
+## Cancelled Task Plan Drift
+
+A consistent cancelled task with a validated manifest and exactly plan_ref:drifted remains observable as degraded/plan-drifted. Preserve its terminal cancellation, recorded roster and cancelled member facts; disable execution/assignment/handoff inference and historical autoplay. Display that the current plan differs without implying a revision is active or the task passed. Additional corruption, unsafe paths, invalid initialization and inconsistent reads retain rejection. Completed tasks keep their prior drift policy. Observation never rebinds the plan digest or mutates runtime records. Shared projection preserves the existing MAW manifest5/6/7 initialization validation.

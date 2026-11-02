@@ -21,6 +21,7 @@
     "emptyDashboard": "正在與所選 MAW 任務同步——失敗時可在此重試，或回 Dashboard 檢視任務。",
     "stale": "MAW 快照已過期（生產者租約失效）——動畫已暫停。",
     "planRevision": "方案修訂進行中——成員依已觀察事實顯示，部分資訊暫無法確認。",
+    "planDrifted": "方案檔案與任務快照不一致——成員依已記錄事實顯示，任務狀態保持不變。",
     "lastSample": "上次取樣"
   },
   "behaviorLabels": {

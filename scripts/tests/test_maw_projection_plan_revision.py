@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -617,6 +618,55 @@ class PlanRevisionTests(unittest.TestCase):
         self.drift()
         (self.runtime / "executor-1" / "task-003.json").write_text("{broken", encoding="utf-8")
         self.assert_rejected()
+
+    def test_cancelled_task_with_only_plan_drift_shows_recorded_members(self):
+        self.drift()
+        self.write_manifest(status="cancelled")
+        snapshot = self.read()
+        self.assertEqual(snapshot["terminal"], "cancelled")
+        self.assertEqual(snapshot["quality"], "degraded")
+        self.assertEqual(snapshot["quality_detail"], "plan-drifted")
+        self.assertEqual(len(snapshot["members"]), len(ROLES))
+        self.assertFalse(any(m["status"] in ("working", "planning") for m in snapshot["members"]))
+        self.assertEqual(snapshot["execution_state"], "unknown")
+        self.assertEqual(snapshot["assignment_state"], "unknown")
+        self.assertEqual(snapshot["handoff_state"], "unavailable")
+        self.assertEqual(snapshot["handoffs"], [])
+
+    def test_cancelled_plan_drift_does_not_hide_other_corruption(self):
+        self.drift()
+        self.write_manifest(status="cancelled")
+        (self.runtime / "executor-1" / "task-003.json").write_text("{broken", encoding="utf-8")
+        self.assert_rejected()
+
+    def test_cancelled_plan_drift_rejects_invalid_manifest_contract(self):
+        self.drift()
+        self.write_manifest(status="cancelled")
+        state = mp.read_with_consistency(self.root, "win-r2", 30)
+        state["manifest_contract_valid"] = False
+        with mock.patch.object(mp, "read_with_consistency", return_value=state):
+            self.assert_rejected()
+
+    def test_cancelled_plan_drift_rejects_inconsistent_observation(self):
+        self.drift()
+        self.write_manifest(status="cancelled")
+        state = mp.read_with_consistency(self.root, "win-r2", 30)
+        state["_inconsistent"] = True
+        with mock.patch.object(mp, "read_with_consistency", return_value=state):
+            with self.assertRaises(mp.BridgeError) as caught:
+                self.read()
+        self.assertEqual(caught.exception.code, "input-inconsistent")
+
+    def test_cancelled_plan_drift_observation_writes_nothing(self):
+        self.drift()
+        self.write_manifest(status="cancelled")
+        before = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in sorted(self.root.rglob("*")) if p.is_file()}
+        self.read()
+        self.read()
+        after = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in sorted(self.root.rglob("*")) if p.is_file()}
+        self.assertEqual(before, after)
 
     def test_terminal_task_with_drift_is_rejected(self):
         self.drift()

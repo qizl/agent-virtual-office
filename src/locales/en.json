@@ -21,6 +21,7 @@
     "emptyDashboard": "Synchronizing with the selected MAW task — if it fails, retry here or inspect the task in the Dashboard.",
     "stale": "MAW snapshot is stale (producer lease expired) — animations paused.",
     "planRevision": "Plan revision in progress — members are shown from observed facts; some information cannot be confirmed yet.",
+    "planDrifted": "The plan file differs from the task snapshot — members show recorded task facts; the task status is unchanged.",
     "lastSample": "last sample"
   },
   "behaviorLabels": {

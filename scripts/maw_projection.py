@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 
 SCHEMA = "avo.maw-snapshot/1"
 RUNTIME_REL = ".agents/plugins/ai-engineering-kit/skills/multi-agent-workflow/.runtime"
-MANIFEST_SCHEMAS = {"maw.manifest/1", "maw.manifest/2", "maw.manifest/3", "maw.manifest/4"}
+MANIFEST_SCHEMAS = {"maw.manifest/1", "maw.manifest/2", "maw.manifest/3", "maw.manifest/4", "maw.manifest/5", "maw.manifest/6", "maw.manifest/7"}
 WORKFLOW_SCHEMAS = {"maw.workflow/1", "maw.workflow/2"}
 TASK_SCHEMAS = {"maw.task/2", "maw.task/3"}
 READY_SCHEMA = "maw.ready/1"
@@ -363,6 +363,7 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
     """
     task_dir = safe_resolve(project_root, f"{RUNTIME_REL}/{task_id}")
     degraded: list[str] = []
+    manifest_contract_valid = True
 
     manifest, why = read_json_schema(checked_path(task_dir, "task.json"), MANIFEST_SCHEMAS)
     if manifest is None:
@@ -371,6 +372,18 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
                 "workflow": None, "roles": {}, "listener_fresh": None, "handoff_present": False,
                 "plan_state": "unknown"}
 
+    if manifest.get("schema") in {"maw.manifest/5", "maw.manifest/6", "maw.manifest/7"}:
+        try:
+            from codex_sessions import validate_manifest
+            from maw import MawError
+            validate_manifest(manifest)
+        except (MawError, AttributeError, ValueError, TypeError, KeyError):
+            # This observer degrades an invalid contract; it never repairs state.
+            degraded.append("task.json:invalid-initialization")
+            manifest_contract_valid = False
+            # Quarantine the entire untrusted manifest, not just members. Do not
+            # let malformed status/roster/archive leak into later projections.
+            manifest = {"schema": manifest["schema"], "status": "unknown", "roles": []}
     workflow, why = read_json_schema(checked_path(task_dir, "workflow.json"), WORKFLOW_SCHEMAS)
     if workflow is None and why != "missing":
         degraded.append(f"workflow.json:{why}")
@@ -473,6 +486,7 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         "task_id": task_id,
         "degraded": degraded,
         "manifest": manifest,
+        "manifest_contract_valid": manifest_contract_valid,
         "workflow": workflow,
         "roles": roles,
         "listener_fresh": listener_fresh,
@@ -880,10 +894,15 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
     manifest_status = manifest.get("status")
     terminal = manifest_status if manifest_status in TERMINAL_MANIFEST else None
     workflow = state.get("workflow")
+    invalid_manifest = state.get("manifest_contract_valid") is False
+    if invalid_manifest:
+        workflow = None
     selection = (workflow or {}).get("selection") or {}
     title = selection.get("title") or ((workflow or {}).get("definition") or {}).get("id") or ""
     active = first_open_node(workflow)
-    if workflow is None or not workflow_nodes(workflow):
+    if invalid_manifest:
+        workflow_text = "MAW（任务信息损坏，待核实）"
+    elif workflow is None or not workflow_nodes(workflow):
         # Old schemas without a frozen definition: state it, never invent a graph.
         workflow_text = "MAW（未提供工作流定义）"
     else:
@@ -905,16 +924,22 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
     for folder in sorted(role_map):
         role_type = folder.rsplit("-", 1)[0]
         member_key = member_identity(state, folder)
-        if role_type == "manager":
+        if invalid_manifest:
+            projected = {"status": "blocked", "label": "任务信息损坏 · 待核实", "round": None,
+                         "task_kind": None, "verdict": None}
+        elif role_type == "manager":
             projected = project_manager(workflow, manifest, role_map[folder], terminal)
         else:
             projected = project_member_status(folder, role_map[folder], terminal, workflow, stall_cutoff)
+        native_members = manifest.get("members") if manifest.get("schema") in {"maw.manifest/5", "maw.manifest/6", "maw.manifest/7"} and not invalid_manifest else None
+        native_member = native_members.get(folder) if isinstance(native_members, dict) else None
+        creation_state = native_member.get("creation_state") if isinstance(native_member, dict) else None
         members.append({
             "id": member_key,
             "role": role_type,
             "status": projected["status"],
             "label": projected["label"],
-            "detail": None,
+            "detail": creation_state if creation_state in ("not-created", "creating", "pending-reconciliation", "registered") else None,
             "round": projected["round"],
             "task_kind": projected["task_kind"],
             "verdict": projected["verdict"],
@@ -940,6 +965,8 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
         "members": members,
     }
     snapshot.update(_interaction_fields(state, members))
+    if invalid_manifest:
+        disable_interactions(snapshot)
     if len(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_SNAPSHOT_BYTES:
         disable_interactions(snapshot)
     return snapshot
@@ -1424,15 +1451,29 @@ def plan_drift_after_pass_observable(state: dict) -> bool:
     return True
 
 
+def cancelled_plan_drift_observable(state: dict) -> bool:
+    """Expose recorded cancellation despite isolated safe plan-file drift.
+
+    Cancellation is not an execution/approval claim. Additional corruption,
+    invalid initialization and mixed observations must retain their rejection.
+    """
+    manifest = state.get("manifest")
+    return (not state.get("_inconsistent")
+            and state.get("manifest_contract_valid") is not False
+            and state.get("degraded") == ["plan_ref:drifted"]
+            and isinstance(manifest, dict)
+            and manifest.get("status") == "cancelled")
+
+
 def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
     """Read one fixed task and return the Node channel's accepted snapshot shape.
 
     `now` is a wall-clock millisecond value or zero-argument clock for deterministic
     callers. Envelope order is owned by the Dashboard, never by this reader.
-    Missing/corrupt/inconsistent inputs fail explicitly; two bounded degradations
+    Missing/corrupt/inconsistent inputs fail explicitly; bounded degradations
     are served instead of rejected: a legitimate plan revision in progress
     (quality_detail="plan-revision") and a plan file that drifted AFTER the plan
-    review concluded (quality_detail="plan-drifted").
+    review concluded, or after cancellation (quality_detail="plan-drifted").
     """
     if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id) or task_id in (".", ".."):
         raise BridgeError("invalid-task", "task identity is invalid", EXIT_USAGE)
@@ -1445,15 +1486,18 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
             raise BridgeError("input-inconsistent", "task inputs changed during observation", EXIT_NO_DATA)
         plan_revision = plan_revision_observable(state)
         plan_drift_passed = plan_drift_after_pass_observable(state)
-        if state["degraded"] and not (plan_revision or plan_drift_passed):
+        cancelled_plan_drift = cancelled_plan_drift_observable(state)
+        if state["degraded"] and not (plan_revision or plan_drift_passed or cancelled_plan_drift):
             raise BridgeError("invalid-input", "task inputs are damaged or unsupported", EXIT_NO_DATA)
         sampled_at = int((now() if callable(now) else now) if now is not None else time.time() * 1000)
         producer = "dashboard-" + hashlib.sha256(f"{Path(project_root).resolve()}|{task_id}".encode()).hexdigest()[:24]
         raw = validate_snapshot(build_snapshot(state, producer, 1, sampled_at))
         if plan_revision:
             raw["quality_detail"] = PLAN_REVISION_DETAIL
-        elif plan_drift_passed:
+        elif plan_drift_passed or cancelled_plan_drift:
             raw["quality_detail"] = PLAN_DRIFT_PASSED_DETAIL
+        if cancelled_plan_drift:
+            disable_interactions(raw)
     except BridgeError:
         raise
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
