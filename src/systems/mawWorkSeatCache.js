@@ -57,7 +57,10 @@ export function saveWorkSeatCache(project, task, seats) {
   if (!seats || typeof seats !== 'object' || !Object.keys(seats).length) return
   const store = readStore()
   const taskKey = JSON.stringify([project, task])
-  const rank = ++writeSeq
+  // A reload resets writeSeq, but persisted tasks keep their previous ranks.
+  // Rank after those entries so a newly viewed task cannot immediately evict itself.
+  const rank = writeSeq = Math.max(writeSeq, 0, ...Object.values(store)
+    .map((entry) => Number.isFinite(entry?.rank) ? entry.rank : 0)) + 1
   const fresh = {}
   for (const [key, value] of Object.entries(store)) {
     if (key !== taskKey && value && typeof value === 'object' && Number.isFinite(value.rank)) fresh[key] = value

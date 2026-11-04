@@ -27,13 +27,23 @@ const READ_ERROR_CODES = new Set([
 export function historyRosterFor(steps, cachedSeats = null) {
   const roster = {}
   const occupied = new Set(), resting = new Set()
+  const reserved = new Map()
+  for (const step of steps) {
+    for (const member of step.snapshot.members) {
+      const id = `${member.id}~${member.role}`
+      if (reserved.has(id) || member.role === 'manager') continue
+      const cached = cachedSeats?.get(member.id)
+      if (!cached || occupied.has(`${cached.x},${cached.y}`)) continue
+      reserved.set(id, { ...cached })
+      occupied.add(`${cached.x},${cached.y}`)
+    }
+  }
   for (const step of steps) {
     for (const member of step.snapshot.members) {
       const id = `${member.id}~${member.role}`
       if (roster[id]) continue
       let workSeat
-      const cached = member.role === 'manager' ? null : cachedSeats?.get(member.id)
-      if (cached && !occupied.has(`${cached.x},${cached.y}`)) workSeat = { ...cached }
+      workSeat = reserved.get(id)
       for (let i = 0; i < 50 && !workSeat; i += 1) {
         const candidate = workSeatFor(member.role, i)
         if (member.role === 'manager' || !occupied.has(`${candidate.x},${candidate.y}`)) {
@@ -95,18 +105,23 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
   // build-time stamp, the live choreography and the history roster so reloads
   // keep the established desks.
   const cachedWorkSeats = loadWorkSeatCache(config.project, config.task)
-  store.getState().setMawWorkSeatCache?.(cachedWorkSeats)
   const liveSeatBindings = new Map(cachedWorkSeats || [])
-  let seatSaveTimer = null
+  store.getState().setMawWorkSeatCache?.(liveSeatBindings)
+  let savedSeatSignature = null
   const persistSeatBindings = () => {
-    clearTimeout(seatSaveTimer)
-    seatSaveTimer = setTimeout(() => saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings)), 300)
+    for (const agent of Object.values(store.getState().agents)) {
+      if (agent.mawMember && agent.maw?.role !== 'manager' && agent.maw?.workSeat) {
+        liveSeatBindings.set(agent.maw.key, { ...agent.maw.workSeat })
+      }
+    }
+    const signature = JSON.stringify([...liveSeatBindings].sort(([a], [b]) => a.localeCompare(b)))
+    if (!liveSeatBindings.size || signature === savedSeatSignature) return
+    // Accepted assignments are small and infrequent. Save before navigation can
+    // destroy this iframe; ordinary unchanged polls do not write storage.
+    saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings))
+    savedSeatSignature = signature
   }
-  let choreographyCleanup = startMawChoreography(store, { resumeCurrent: true, workSeatCache: cachedWorkSeats,
-    onWorkSeatBound(memberKey, seat) {
-      liveSeatBindings.set(memberKey, { ...seat })
-      persistSeatBindings()
-    } })
+  let choreographyCleanup = startMawChoreography(store, { resumeCurrent: true })
   let historyToggleVersion = store.getState().dashboardHistoryToggle
   const originalPause = store.getState().isPaused
   let historyOwnsScene = false
@@ -121,11 +136,10 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
       historyRoster = historyRosterFor(steps, new Map([...(cachedWorkSeats || []), ...liveSeatBindings]))
       // CR-15: the replayed task's seating joins the same cache the live view
       // uses, so either entry order keeps one established desk per member.
-      const rosterSeats = {}
       for (const entry of Object.values(historyRoster)) {
-        if (entry.maw.role !== 'manager') rosterSeats[entry.maw.key] = entry.maw.workSeat
+        if (entry.maw.role !== 'manager') liveSeatBindings.set(entry.maw.key, { ...entry.maw.workSeat })
       }
-      saveWorkSeatCache(config.project, config.task, rosterSeats)
+      saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings))
       return prepareHistoryTimeline(steps, historyRoster, history.final_snapshot)
     },
     onStart() {
@@ -232,6 +246,7 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
     choreographyCleanup ??= startMawChoreography(store, { resumeCurrent: true })
     store.getState().applyMawSnapshot({ ...envelope, dashboard_recovery: recovery,
       dashboard_hydration: hydration, dashboard_opening: opening })
+    persistSeatBindings()
     isStale = envelope.snapshot?.quality === 'stale'
     if (isStale) store.getState().freezeMawSnapshot(envelope.snapshot.quality_detail || 'source-stale')
     armStaleTimer()

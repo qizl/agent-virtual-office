@@ -710,6 +710,18 @@ function applyMawSnapshotImpl(s, envelope) {
     workBindings.set(agent.id, agent.maw.workSeat)
     occupied.push(agent.maw.workSeat)
   }
+  // Reserve every returning member before newcomers scan the random seat pool.
+  // Snapshot order must never let a newcomer take a later member's cached desk.
+  for (const member of snapshot?.members || []) {
+    if (!member || member.role === 'manager' || !MAW_ROSTER_BY_ID.has(member.role)) continue
+    const id = `${member.id}~${member.role}`
+    if (workBindings.has(id)) continue
+    const cached = mawWorkSeatCache.get(member.id)
+    if (!mawSeatIsClear(cached, occupied, ZONE_FLOOR_RECTS.mainOffice)) continue
+    const seat = { ...cached }
+    workBindings.set(id, seat)
+    occupied.push(seat)
+  }
   const restingOccupied = []
   if (snapshot && Array.isArray(snapshot.members)) {
     for (const member of snapshot.members) {

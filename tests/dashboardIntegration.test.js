@@ -430,6 +430,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
   })
 
   it('opens every pre-start role to its work post at once, preserving routes when startup arrives', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99) // identity launch-slot shuffle
     const idle = { ...envelope().snapshot.members[0], status: 'idle', task_kind: null, round: null }
     const members = [{ ...idle, id: 'manager1', role: 'manager' }, idle,
       { ...idle, id: 'reviewer1', role: 'reviewer' }]

@@ -257,9 +257,11 @@ describe('startMawChoreography (controller)', () => {
   beforeEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
     vi.useFakeTimers()
+    useOfficeStore.getState().setMawWorkSeatCache(null)
     useOfficeStore.setState({ mode: 'maw', agents: {}, mawMeta: null })
   })
   afterEach(() => {
+    useOfficeStore.getState().setMawWorkSeatCache(null)
     vi.useRealTimers()
   })
 

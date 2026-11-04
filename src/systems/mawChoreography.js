@@ -388,6 +388,9 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   // The cache only ever SEEDS an allocation; corrupted or colliding entries are
   // skipped and everything else keeps the CR-3 random cluster flow.
   const seatCache = workSeatCache instanceof Map ? workSeatCache : null
+  // Callers supplying a cache seed the store before its next roster build;
+  // geometry and whole-roster reservation stay authoritative there.
+  if (seatCache) store.getState().setMawWorkSeatCache?.(seatCache)
   const notifyWorkSeatBound = typeof onWorkSeatBound === 'function' ? onWorkSeatBound : null
   const prevPhase = {}
   const prevHandover = new Map()
@@ -611,14 +614,13 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     for (const [id, boundSeat] of workSeatsByMember) {
       if (store.getState().agents[id]) claimed.add(seatKey(boundSeat))
     }
-    // CR-15: a cached binding for this member wins over the build-time random
-    // stamp (store.js workSeatFor) and the cluster scan, as long as nobody in
-    // THIS session holds the seat yet — reloads keep the established desks.
+    // The store already validated/reserved cached bindings for the whole roster.
+    // Never replace that authoritative stamp with an unchecked stale cache entry.
     const cached = seatCache?.get(member.maw?.key ?? member.id)
-    let seat = cached && !claimed.has(seatKey(cached)) ? { ...cached } : null
+    const existingSeat = member.maw?.workSeat
+    let seat = existingSeat && !claimed.has(seatKey(existingSeat)) ? { ...existingSeat } : null
     if (!seat) {
-      const existingSeat = member.maw?.workSeat
-      seat = existingSeat && !claimed.has(seatKey(existingSeat)) ? { ...existingSeat } : null
+      seat = cached && !claimed.has(seatKey(cached)) ? { ...cached } : null
     }
     for (const candidate of [...(ROLE_WORK_CLUSTERS[role] ?? []), ...MAW_EXTRA_WORK_SEATS]) {
       if (seat) break
