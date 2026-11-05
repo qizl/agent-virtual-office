@@ -232,6 +232,78 @@ class PlanRevisionTests(unittest.TestCase):
                             attempts=(attempt(1, 'reviewer-1/task-001.json', 'fail'),))
         self.assert_rejected()
 
+    def completed_passed_plan(self, status="completed"):
+        self.drift()
+        self.write_passed_plan_round_two()
+        self.write_manifest(status=status)
+        self.write_workflow(node_status="completed", blocking=None, disposition="passed",
+                            attempts=(attempt(1, "reviewer-1/task-001.json", "fail"),
+                                      attempt(2, "reviewer-1/task-006.json", "pass")))
+
+    def test_completed_passed_plan_with_drift_keeps_roles_and_outcome(self):
+        for terminal in ("completed", "completed-with-findings"):
+            with self.subTest(terminal=terminal):
+                self.completed_passed_plan(terminal)
+                snapshot = self.read()
+                self.assertEqual(snapshot["terminal"], terminal)
+                self.assertEqual(snapshot["quality"], "degraded")
+                self.assertEqual(snapshot["quality_detail"], "plan-drifted")
+                self.assertEqual(len(snapshot["members"]), len(ROLES))
+                self.assertFalse(any(m["status"] in ("working", "planning")
+                                     for m in snapshot["members"]))
+
+    def test_completed_passed_plan_does_not_hide_other_corruption(self):
+        self.completed_passed_plan()
+        (self.runtime / "executor-1" / "task-003.json").write_text("{broken", encoding="utf-8")
+        self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_invalid_manifest_contract(self):
+        self.completed_passed_plan()
+        state = mp.read_with_consistency(self.root, "win-r2", 30)
+        state["manifest_contract_valid"] = False
+        with mock.patch.object(mp, "read_with_consistency", return_value=state):
+            self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_terminal_conflict(self):
+        self.completed_passed_plan()
+        workflow = json.loads((self.runtime / "workflow.json").read_text())
+        workflow["finish"]["outcome"] = "completed-with-findings"
+        self.write(self.runtime / "workflow.json", workflow)
+        self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_missing_review_anchor(self):
+        self.completed_passed_plan()
+        (self.runtime / "reviewer-1" / "task-006.json").unlink()
+        self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_failed_review_anchor(self):
+        self.completed_passed_plan()
+        self.write(self.runtime / "reviewer-1" / "task-006.json",
+                   task(6, 2, "plan-review", "review-failed", node="plan"))
+        self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_cross_node_review_anchor(self):
+        self.completed_passed_plan()
+        self.write(self.runtime / "reviewer-1" / "task-006.json",
+                   task(6, 2, "plan-review", "review-passed", node="dev"))
+        self.assert_rejected()
+
+    def test_completed_passed_plan_rejects_replaced_plan_link(self):
+        self.completed_passed_plan()
+        self.plan_path.unlink()
+        self.plan_path.symlink_to(self.runtime / "workflow.json")
+        self.assert_rejected()
+
+    def test_completed_passed_plan_observation_writes_nothing(self):
+        self.completed_passed_plan()
+        before = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in sorted(self.root.rglob("*")) if p.is_file()}
+        self.read()
+        self.read()
+        after = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in sorted(self.root.rglob("*")) if p.is_file()}
+        self.assertEqual(before, after)
+
     def test_passed_obligation_without_pass_anchor_is_rejected(self):
         self.drift()
         self.write_workflow(disposition='passed',

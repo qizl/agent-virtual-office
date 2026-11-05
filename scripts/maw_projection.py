@@ -1418,16 +1418,25 @@ def plan_drift_after_pass_observable(state: dict) -> bool:
     durable record is a review-passed plan review of the same node. The
     reviewed plan passed and the plan FILE has since drifted from the stamped
     digest — the team view stays available under this honestly labeled
-    degradation instead of rejecting the whole task. Terminal manifests and
-    unbound file identities keep the stable rejection."""
+    degradation instead of rejecting the whole task, including successful
+    terminal observations. Invalid manifests, conflicting terminal outcomes
+    and unbound file identities keep the stable rejection."""
     if state.get("_inconsistent") or state.get("degraded") != ["plan_ref:drifted"]:
         return False
     manifest = state.get("manifest")
-    if not isinstance(manifest, dict) or manifest.get("status") in TERMINAL_MANIFEST:
+    if (not isinstance(manifest, dict) or manifest.get("status") == "cancelled"
+            or state.get("manifest_contract_valid") is False):
         return False
     workflow = state.get("workflow")
     if not isinstance(workflow, dict):
         return False
+    terminal = manifest.get("status")
+    if terminal in ("completed", "completed-with-findings"):
+        finish = workflow.get("finish")
+        outcomes = (manifest.get("terminal_outcome"),
+                    finish.get("outcome") if isinstance(finish, dict) else None)
+        if any(value is not None and value != terminal for value in outcomes):
+            return False
     revision_nodes = [node_id for node_id, node_type, _deps in workflow_nodes(workflow)
                       if node_type == "plan-review"]
     if not revision_nodes:
@@ -1473,7 +1482,8 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
     Missing/corrupt/inconsistent inputs fail explicitly; bounded degradations
     are served instead of rejected: a legitimate plan revision in progress
     (quality_detail="plan-revision") and a plan file that drifted AFTER the plan
-    review concluded, or after cancellation (quality_detail="plan-drifted").
+    review concluded (including successful terminal tasks), or after
+    cancellation (quality_detail="plan-drifted").
     """
     if not isinstance(task_id, str) or not TASK_ID_RE.fullmatch(task_id) or task_id in (".", ".."):
         raise BridgeError("invalid-task", "task identity is invalid", EXIT_USAGE)
