@@ -302,6 +302,48 @@ def read_json_capped(path: Path):
         return None, "corrupt"
 
 
+LISTENER_SCHEMAS = frozenset({"maw.listener-state/1", "maw.listener-state/2"})
+
+
+def optional_listener_observation(task_dir: Path, relative: str):
+    """Isolate optional diagnostics, including path validation and fingerprint.
+
+    Failure signatures use lstat only up to the first unsafe component; neither
+    failure payloads nor fingerprints contain link targets or exception prose.
+    """
+    try:
+        path = checked_path(task_dir, *Path(relative).parts)
+        raw = read_bytes_capped(path)
+    except FileNotFoundError:
+        return None, "missing", {"code":"missing"}
+    except (BridgeError, OSError) as exc:
+        code = getattr(exc, "code", "input-unavailable")
+        if code not in {"unsafe-file-type", "input-too-large", "input-inconsistent"}:
+            code = "input-unavailable"
+        signature = []
+        try:
+            current = _checked_components(task_dir)
+            for part in Path(relative).parts:
+                current /= part
+                info = current.lstat()
+                signature.append([info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                                  info.st_mtime_ns, info.st_ctime_ns])
+                if (stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400
+                        or not stat.S_ISDIR(info.st_mode)):
+                    break
+        except (OSError, BridgeError):
+            signature.append(["unavailable"])
+        return None, code, {"code":code,"identity":signature}
+    token = {"sha256":hashlib.sha256(raw).hexdigest()}
+    try:
+        listener = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, "corrupt", {**token,"code":"corrupt"}
+    if not isinstance(listener, dict) or listener.get("schema") not in LISTENER_SCHEMAS:
+        return None, "unknown-schema", {**token,"code":"unknown-schema"}
+    return listener, None, token
+
+
 def read_json_schema(path: Path, allowed: set[str]):
     """Read a JSON object and verify its declared schema; unknown schemas degrade."""
     data, degraded = read_json_capped(path)
@@ -522,10 +564,12 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         }
 
     listener_fresh = None
+    listener_observations = {}
     listener_paths = ([f"{folder}/context/listener-state.json" for folder in sorted(roles)]
                       if manifest.get("schema") in NATIVE_MANIFEST_SCHEMAS else ["context/listener-state.json"])
     for relative in listener_paths:
-        listener, why = read_json_capped(checked_path(task_dir, *Path(relative).parts))
+        listener, why, token = optional_listener_observation(task_dir, relative)
+        listener_observations[relative] = token
         if isinstance(listener, dict):
             listener_fresh = bool(listener_fresh or listener.get("updated_at"))
         elif why not in (None, "missing"):
@@ -585,6 +629,7 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         "roles": roles,
         "session_monitor": monitor,
         "listener_fresh": listener_fresh,
+        "_listener_observations": listener_observations,
         "handoff_present": handoff_present,
         "plan_state": plan_state,
         "_control_observations": control_reads,
@@ -625,18 +670,14 @@ def fingerprint(state: dict) -> str:
         for task in state["roles"][folder]["tasks"]:
             hasher.update(f"{folder}/task-{task.get('seq')}".encode())
             hasher.update(json.dumps(task, sort_keys=True, ensure_ascii=False).encode())
-    if (state.get("manifest") or {}).get("schema") in NATIVE_MANIFEST_SCHEMAS:
-        for folder in sorted(state["roles"]):
-            path=checked_path(task_dir,folder,"context","listener-state.json")
-            try:
-                hasher.update(read_bytes_capped(path))
-            except FileNotFoundError:
-                hasher.update(b"listener:absent")
-            except BridgeError as exc:
-                if exc.code!="input-too-large":raise
-                info=path.lstat()
-                hasher.update(json.dumps([exc.code,info.st_dev,info.st_ino,info.st_size,
-                    info.st_mtime_ns,info.st_ctime_ns]).encode())
+    # The optional boundary is identical for native role files and legacy
+    # task-level listeners. Stable rejection tokens remain comparable.
+    for relative, observed in sorted(state.get("_listener_observations", {}).items()):
+        _listener, _why, current = optional_listener_observation(task_dir, relative)
+        if observed != current:
+            state["_inconsistent"] = True
+        hasher.update(relative.encode())
+        hasher.update(json.dumps([observed,current],sort_keys=True,separators=(",",":")).encode())
     for key in ("listener_fresh", "handoff_present", "plan_state"):
         hasher.update(f"{key}={state.get(key)}".encode())
     return hasher.hexdigest()

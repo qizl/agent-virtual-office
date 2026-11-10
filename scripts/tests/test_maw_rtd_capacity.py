@@ -25,3 +25,32 @@ class RuntimeCapacityTests(unittest.TestCase):
             path.parent.mkdir(parents=True);path.write_bytes(b'x'*1_180_000)
             value,reason=projection.read_json_capped(path)
             self.assertIsNone(value);self.assertEqual('input-too-large',reason)
+
+    def test_optional_listener_schema_compatibility_and_unknown(self):
+        from scripts import maw_projection as projection
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();relative='manager-1/context/listener-state.json'
+            path=root/relative;path.parent.mkdir(parents=True)
+            for schema in ('maw.listener-state/1','maw.listener-state/2','maw.listener-state/999'):
+                path.write_text(json.dumps({'schema':schema,'updated_at':'2026-11-10T00:00:00Z'}))
+                value,reason,token=projection.optional_listener_observation(root,relative)
+                self.assertIn('sha256',token)
+                if schema.endswith('/999'):
+                    self.assertIsNone(value);self.assertEqual('unknown-schema',reason)
+                else:self.assertIsNone(reason);self.assertEqual(schema,value['schema'])
+
+    def test_optional_listener_link_and_corruption_are_stable_sanitized_tokens(self):
+        from scripts import maw_projection as projection
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp).resolve();relative='manager-1/context/listener-state.json'
+            path=root/relative;path.parent.mkdir(parents=True)
+            secret=root/'private-target.json';secret.write_bytes(b'private content must never be read')
+            path.symlink_to(secret)
+            first=projection.optional_listener_observation(root,relative)
+            self.assertEqual((None,'unsafe-file-type'),first[:2])
+            self.assertEqual(first,projection.optional_listener_observation(root,relative))
+            self.assertNotIn('private',json.dumps(first));self.assertNotIn(str(secret),json.dumps(first))
+            path.unlink();path.write_bytes(b'{broken')
+            self.assertEqual('corrupt',projection.optional_listener_observation(root,relative)[1])
+            path.unlink();path.parent.rmdir();path.parent.symlink_to(root)
+            self.assertEqual('unsafe-file-type',projection.optional_listener_observation(root,relative)[1])
