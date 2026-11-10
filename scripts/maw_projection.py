@@ -568,8 +568,8 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
     listener_paths = ([f"{folder}/context/listener-state.json" for folder in sorted(roles)]
                       if manifest.get("schema") in NATIVE_MANIFEST_SCHEMAS else ["context/listener-state.json"])
     for relative in listener_paths:
-        listener, why, token = optional_listener_observation(task_dir, relative)
-        listener_observations[relative] = token
+        listener, why, observation = optional_listener_observation(task_dir, relative)
+        listener_observations[relative] = observation
         if isinstance(listener, dict):
             listener_fresh = bool(listener_fresh or listener.get("updated_at"))
         elif why not in (None, "missing"):
