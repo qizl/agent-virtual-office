@@ -217,7 +217,7 @@ def read_bytes_capped(path: Path) -> bytes:
     """All content reads use one bounded, non-follow regular-file reader."""
     with _regular_file_fd(path) as fd:
         if os.fstat(fd).st_size > MAX_FILE_BYTES:
-            raise OSError(errno.EFBIG, "runtime input exceeds the size limit")
+            raise BridgeError("input-too-large", "runtime input exceeds the size limit", EXIT_REFUSED)
         chunks = []
         remaining = MAX_FILE_BYTES + 1
         while remaining:
@@ -227,7 +227,7 @@ def read_bytes_capped(path: Path) -> bytes:
             chunks.append(chunk)
             remaining -= len(chunk)
         if not remaining:
-            raise OSError(errno.EFBIG, "runtime input exceeds the size limit")
+            raise BridgeError("input-too-large", "runtime input exceeds the size limit", EXIT_REFUSED)
         raw = b"".join(chunks)
     return raw
 
@@ -375,10 +375,13 @@ def control_input_observations(directory: Path, manifest: dict, folders) -> dict
     observations = {}
     for path in paths:
         try:
-            _, observation = ss.observe_input(path)
+            observation = ss.observe_digest(path)
         except (MawError, OSError) as exc:
             observation = {"path": path.relative_to(directory).as_posix(),
                            "error": getattr(exc, "code", "input-unavailable")}
+            detail = getattr(exc, "diagnostics", {}) or {}
+            observation.update({key: detail[key] for key in ("size", "limit", "input_type")
+                                if key in detail and isinstance(detail[key], (int, str))})
         observations[path.absolute().as_posix()] = observation
     return observations
 
