@@ -13,6 +13,7 @@ import hashlib
 import heapq
 import importlib.util
 import json
+import os
 import re
 import stat
 import sys
@@ -62,10 +63,33 @@ def _decode_history_json(raw):
     return data, None
 
 
+def _operation_bytes(path):
+    """Only exact owner operation leaves use the existing 64 MB contract."""
+    parts=Path(path).parts;runtime=Path(projection.RUNTIME_REL).parts
+    matches=[i for i in range(len(parts)) if parts[i:i+len(runtime)]==runtime]
+    typed=False
+    if len(matches)==1:
+        tail=parts[matches[0]+len(runtime):]
+        typed=(len(tail)==4 and tail[1:3]==('context','operations') and tail[3].endswith('.json'))
+    if not typed:return projection.read_bytes_capped(path)
+    maximum=64_000_000
+    with projection._regular_file_fd(path) as fd:
+        if os.fstat(fd).st_size>maximum:
+            raise BridgeError('input-too-large','operation journal exceeds its typed limit',projection.EXIT_REFUSED)
+        chunks=[];remaining=maximum+1
+        while remaining:
+            chunk=os.read(fd,min(65_536,remaining))
+            if not chunk:break
+            chunks.append(chunk);remaining-=len(chunk)
+        if not remaining:
+            raise BridgeError('input-too-large','operation journal exceeds its typed limit',projection.EXIT_REFUSED)
+    return b''.join(chunks)
+
+
 def _read_history_input(path):
     """Read one capped input and retain its exact byte identity when readable."""
     try:
-        raw = projection.read_bytes_capped(path)
+        raw = _operation_bytes(path)
     except FileNotFoundError:
         return None, "missing", None
     except OSError:
