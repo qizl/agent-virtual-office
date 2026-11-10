@@ -25,9 +25,11 @@ sys.dont_write_bytecode = True
 
 SCHEMA = "avo.maw-snapshot/1"
 RUNTIME_REL = ".agents/plugins/ai-engineering-kit/skills/multi-agent-workflow/.runtime"
-MANIFEST_SCHEMAS = {"maw.manifest/1", "maw.manifest/2", "maw.manifest/3", "maw.manifest/4", "maw.manifest/5", "maw.manifest/6", "maw.manifest/7"}
+MANIFEST_SCHEMAS = {f"maw.manifest/{version}" for version in range(1, 10)}
+MERGED_MANIFEST_SCHEMAS = frozenset({"maw.manifest/8", "maw.manifest/9"})
+NATIVE_MANIFEST_SCHEMAS = frozenset({f"maw.manifest/{version}" for version in range(5, 10)})
 WORKFLOW_SCHEMAS = {"maw.workflow/1", "maw.workflow/2"}
-TASK_SCHEMAS = {"maw.task/2", "maw.task/3"}
+TASK_SCHEMAS = {"maw.task/2", "maw.task/3", "maw.task/4"}
 READY_SCHEMA = "maw.ready/1"
 TERMINATE_SCHEMA = "maw.terminate/1"
 ROLE_TYPES = ("decision-maker", "executor", "manager", "reviewer")
@@ -356,6 +358,43 @@ def pick_task(runtime: Path, wanted: str | None) -> str:
 # ─── reading (plan §4.2.3) ───────────────────────────────────────────────────
 
 
+def control_input_observations(directory: Path, manifest: dict, folders) -> dict:
+    """Private merged-state identity inputs, including absent registrations."""
+    if manifest.get("schema") not in MERGED_MANIFEST_SCHEMAS:
+        return {}
+    import session_state as ss
+    from maw import MawError
+    roles = {name for name in manifest.get("roles", []) if isinstance(name, str) and ROLE_FOLDER_RE.fullmatch(name)}
+    roles.update(name for name in folders if ROLE_FOLDER_RE.fullmatch(name))
+    paths = [directory / "task.json"]
+    if manifest.get("schema") == "maw.manifest/9":
+        paths.extend(ss.termination_inventory(directory))
+    for role in sorted(roles):
+        paths.extend((directory / role / "ready.json", directory / role / ss.FILENAME,
+                      ss.registration_path(directory, role)))
+    observations = {}
+    for path in paths:
+        try:
+            _, observation = ss.observe_input(path)
+        except (MawError, OSError) as exc:
+            observation = {"path": path.relative_to(directory).as_posix(),
+                           "error": getattr(exc, "code", "input-unavailable")}
+        observations[path.absolute().as_posix()] = observation
+    return observations
+
+
+def control_token_digest(token: dict) -> str:
+    return hashlib.sha256(json.dumps(token, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def merge_control_observations(observations: dict, captured: dict) -> bool:
+    """Keep actual owner reads; repeated inputs must retain the same identity."""
+    unchanged = all(path not in observations or observations[path] == token for path, token in captured.items())
+    for path, token in captured.items():
+        observations.setdefault(path, token)
+    return unchanged
+
+
 def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None) -> dict:
     """Read the Dashboard-identical file set for one task. Returns the raw state
     plus per-input degradation markers; never writes anything. A caller may
@@ -372,7 +411,7 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
                 "workflow": None, "roles": {}, "listener_fresh": None, "handoff_present": False,
                 "plan_state": "unknown"}
 
-    if manifest.get("schema") in {"maw.manifest/5", "maw.manifest/6", "maw.manifest/7"}:
+    if manifest.get("schema") in NATIVE_MANIFEST_SCHEMAS:
         try:
             from codex_sessions import validate_manifest
             from maw import MawError
@@ -393,6 +432,9 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         entries = sorted(task_dir.iterdir())
     except OSError:
         entries = []
+    control_before = control_input_observations(task_dir, manifest, [entry.name for entry in entries])
+    control_reads = {}
+    control_consistent = True
     scanned = 0
     for entry in entries:
         if entry.name.startswith((".", "context")):
@@ -407,9 +449,25 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         if scanned > MAX_TASK_FILES:
             degraded.append("role-folders:limit")
             break
-        ready, why = read_json_schema(checked_path(entry, "ready.json"), {READY_SCHEMA})
+        merged = manifest.get("schema") in MERGED_MANIFEST_SCHEMAS
+        if merged:
+            import session_state as ss
+        role_state = None
+        source_name = ss.FILENAME if merged else "ready.json"
+        if merged:
+            capture = {}
+            try:
+                _, ready = ss.read(entry, manifest, capture=capture)
+                why = None if ready is not None else "missing"
+                if ready is not None:
+                    role_state, ready = ss.projection(ready), ss.readiness(ready)
+            except (ValueError, OSError, __import__("maw").MawError):
+                ready, why = None, "invalid-session-state"
+            control_consistent = merge_control_observations(control_reads, capture) and control_consistent
+        else:
+            ready, why = read_json_schema(checked_path(entry, source_name), {READY_SCHEMA})
         if ready is None and why != "missing":
-            degraded.append(f"{folder}/ready.json:{why}")
+            degraded.append(f"{folder}/{source_name}:{why}")
         terminate, why = read_json_schema(checked_path(entry, "terminate.json"), {TERMINATE_SCHEMA})
         if terminate is None and why != "missing":
             degraded.append(f"{folder}/terminate.json:{why}")
@@ -439,7 +497,10 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         task_records.sort(key=lambda item: item[0].get("seq") or 0)
         roles[folder] = {
             "ready": ready,
+            "session_state": role_state,
             "terminate": terminate,
+            "exit_confirmation": (ss.termination_view(task_dir, manifest, folder, terminate) if merged
+                                  else terminate.get("status") if isinstance(terminate, dict) else None),
             "tasks": [task for task, _name in task_records],
             # Private read provenance: a missing read cannot prove no execution,
             # and task contents alone cannot prove the filename/sequence binding.
@@ -481,6 +542,22 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
             plan_state = "invalid"
             degraded.append("plan_ref:invalid")
 
+    monitor = None
+    if manifest.get("schema") in MERGED_MANIFEST_SCHEMAS and manifest_contract_valid:
+        try:
+            from session_monitor import projection as monitor_projection
+            monitor = monitor_projection(project_root, task_dir)
+        except (__import__("maw").MawError, ValueError, TypeError, KeyError, OSError):
+            degraded.append("context/session-monitor.json:invalid-monitor")
+
+    control_after = control_input_observations(task_dir, manifest, [entry.name for entry in entries])
+    control_consistent = (control_consistent and control_before == control_after
+                          and all(control_before.get(path) == token for path, token in control_reads.items()))
+    if not control_consistent:
+        for folder, role in roles.items():
+            role.update(ready=None, session_state=None)
+            degraded.append(f"{folder}/session-state.json:concurrent-update")
+
     return {
         "project_root": project_root,
         "task_id": task_id,
@@ -489,9 +566,13 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         "manifest_contract_valid": manifest_contract_valid,
         "workflow": workflow,
         "roles": roles,
+        "session_monitor": monitor,
         "listener_fresh": listener_fresh,
         "handoff_present": handoff_present,
         "plan_state": plan_state,
+        "_control_observations": control_reads,
+        "_control_inventory": control_after,
+        "_inconsistent": not control_consistent,
     }
 
 
@@ -503,14 +584,22 @@ def fingerprint(state: dict) -> str:
     # parts appended BELOW the task dir, so a task dir swapped to an outside
     # symlink between the first read and this pass must not leak one read.
     task_dir = safe_resolve(state["project_root"], f"{RUNTIME_REL}/{state['task_id']}")
-    for relative in ["task.json", "workflow.json"]:
+    merged = (state.get("manifest") or {}).get("schema") in MERGED_MANIFEST_SCHEMAS
+    paths = ["task.json", "workflow.json"]
+    if merged:
+        paths.append("context/session-monitor.json")
+        hasher.update(json.dumps(state.get("_control_observations", {}), sort_keys=True, separators=(",", ":")).encode())
+        hasher.update(json.dumps(control_input_observations(task_dir, state["manifest"], state["roles"]),
+                                 sort_keys=True, separators=(",", ":")).encode())
+    for relative in paths:
         try:
             hasher.update(relative.encode())
             hasher.update(read_bytes_capped(checked_path(task_dir, relative)))
         except OSError:
             hasher.update(f"{relative}:absent".encode())
     for folder in sorted(state["roles"]):
-        for name in ("ready.json", "terminate.json"):
+        names = ("ready.json", "session-state.json", "terminate.json") if merged else ("ready.json", "terminate.json")
+        for name in names:
             try:
                 hasher.update(f"{folder}/{name}".encode())
                 hasher.update(read_bytes_capped(checked_path(task_dir, folder, name)))
@@ -580,7 +669,7 @@ def project_member_status(role_folder: str, role: dict, manifest_terminal: str |
     """Project one member's office status per the §4.3.2 mapping table."""
     tasks = role["tasks"]
     terminate = role["terminate"]
-    terminate_state = (terminate or {}).get("status")
+    terminate_state = role.get("exit_confirmation", (terminate or {}).get("status"))
     now = time.time()
 
     def make(status, label, round_=None, task_kind=None, verdict=None):
@@ -593,7 +682,9 @@ def project_member_status(role_folder: str, role: dict, manifest_terminal: str |
     else:
         base = None
 
-    if terminate_state == "initialized":
+    if terminate_state == "conflict":
+        current = make("blocked", "原退出待对账")
+    elif terminate_state == "initialized":
         current = make("awaiting-approval", "等待退出确认")
     elif terminate_state == "confirmed":
         current = make("done", "已退出 🏁")
@@ -663,7 +754,7 @@ def project_member_status(role_folder: str, role: dict, manifest_terminal: str |
 def project_manager(workflow: dict | None, manifest: dict, role: dict, manifest_terminal: str | None) -> dict:
     """Manager has no task files; derive from nodes + finish (plan §4.3.2)."""
     terminate = role["terminate"]
-    terminate_state = (terminate or {}).get("status")
+    terminate_state = role.get("exit_confirmation", (terminate or {}).get("status"))
 
     def make(status, label):
         return {"status": status, "label": label, "round": None, "task_kind": None, "verdict": None}
@@ -887,6 +978,83 @@ def _display_text(value: str, maximum: int = 200) -> str:
     return value.encode("utf-16-le")[:maximum * 2].decode("utf-16-le", errors="ignore")
 
 
+def public_v9_view(value):
+    """Remove private identity and native inputs at the /9 display boundary.
+
+    Internal validation/fingerprints retain the original binding. Legacy views
+    keep their frozen shape; callers apply this only after /9 consistency checks.
+    """
+    if isinstance(value, list):
+        return [public_v9_view(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    private = {"session", "thread_id", "client_thread_id", "host_id", "project_id", "threadId", "hostId",
+               "clientThreadId", "target_session", "sender_session", "manager_session", "dispatcher_token",
+               "payload", "payload_sha256", "raw_text", "native_path", "native_body"}
+    private.update({"manual_entry_argv", "navigation_arguments", "dispatch_arguments", "wait_arguments"})
+    result = {}
+    for key, item in value.items():
+        if key in private:
+            continue
+        if key == "members" and isinstance(item, dict):
+            result[key] = {role: {**{field: member[field] for field in ("agent", "title", "creation_state", "joined_at")
+                                     if field in member}, "registered": member.get("creation_state") == "registered"}
+                           for role, member in item.items() if isinstance(member, dict)}
+        elif key == "native_session" and isinstance(item, dict):
+            result[key] = {field: item[field] for field in ("status", "kind", "code", "located_at", "agent", "title", "creation_state")
+                           if field in item}
+        else:
+            result[key] = public_v9_view(item)
+    return result
+
+
+def monitor_control_detail(monitor: dict | None, role: str) -> str:
+    """Describe only the monitor owner's safe /2 summary, never private state."""
+    if monitor is None:
+        return "责任：未知 · 通知：未知 · 停止：未知"
+    responsibilities = [item for item in monitor.get("responsibilities", []) if item.get("role") == role]
+    active = sum(item.get("state") == "active" for item in responsibilities)
+    frozen = sum(item.get("state") == "frozen" for item in responsibilities)
+    slot = next((item for item in monitor.get("slots", []) if item.get("role") == role), {})
+    selected = slot.get("stop_notification") or slot.get("ordinary_notification")
+    signal = next((item for item in monitor.get("signals", []) if item.get("id") == selected), None)
+    notification = "无待办" if selected is None else "待核实"
+    if signal is not None:
+        notification = {
+            "reserved": "已预留 · 待原发送", "queued-awaiting-session-turn": "已接受 · 未回入",
+            "codex-queue-result-unknown": "发送未知 · 待对账", "codex-queue-rejected": "发送拒绝 · 待对账",
+            "resume-unavailable": "投递不可用", "entered": "已回入", "closed": "已交接",
+        }.get(signal.get("state"), "待核实")
+        attempt = next((item for item in reversed(monitor.get("attempts", []))
+                        if item.get("notification_id") == selected), {})
+        if signal.get("state") == "reserved":
+            notification = {"authorized": "已授权 · 原调用待核实", "result-pending": "原结果待结"}.get(
+                attempt.get("phase"), notification)
+        if signal.get("received") is True:
+            notification = "已回入" if signal.get("state") != "closed" else "已交接"
+    stop = monitor.get("stop")
+    stopping = {"requested": "已发布 · 待本人退出", "closed": "运行态已停止"}.get(
+        stop.get("state") if isinstance(stop, dict) else None, "未请求")
+    pending = slot.get("pending_count", 0)
+    detail = f"责任：{active} 项 · 冻结：{frozen} 项 · 通知：{notification} · 后续：{pending} 项 · 停止：{stopping}"
+    unresolved = [a for a in monitor.get("attempts", []) if a.get("role") == role
+                  and a.get("unresolved", a.get("phase") in {"authorized", "result-pending"})]
+    if unresolved:
+        layers = sorted({a.get("layer") or "原结果待结" for a in unresolved})
+        detail += f" · 未结发送：{len(unresolved)} 项（{'、'.join(layers[:3])}）"
+    if pending:
+        detail += f" · 未通知待办：{pending} 项"
+    if isinstance(stop, dict) and "total_count" in stop:
+        detail += f" · 本人退出：{stop.get('confirmed_count', 0)}/{stop['total_count']}"
+    return detail
+
+
+def reconciliation_detail(cancellation: dict | None) -> str:
+    state = ((cancellation or {}).get("record_reconciliation") or {}).get("state")
+    return {"not-evaluated": "未核验", "not-applicable": "未请求",
+            "pending-record-reconciliation": "待对账"}.get(state, "未知")
+
+
 def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> dict | None:
     manifest = state.get("manifest")
     if manifest is None:
@@ -921,6 +1089,11 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
             except OSError:
                 task["_mtime"] = None
         role_map[folder] = role
+    cancellation = None
+    if manifest.get("schema") == "maw.manifest/9" and isinstance((workflow or {}).get("finish"), dict):
+        import maw
+        cancellation = maw.cancellation_projection(manifest, workflow["finish"],
+                        {name: value.get("terminate") for name, value in role_map.items()})
     for folder in sorted(role_map):
         role_type = folder.rsplit("-", 1)[0]
         member_key = member_identity(state, folder)
@@ -931,15 +1104,44 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
             projected = project_manager(workflow, manifest, role_map[folder], terminal)
         else:
             projected = project_member_status(folder, role_map[folder], terminal, workflow, stall_cutoff)
-        native_members = manifest.get("members") if manifest.get("schema") in {"maw.manifest/5", "maw.manifest/6", "maw.manifest/7"} and not invalid_manifest else None
+        native_members = manifest.get("members") if manifest.get("schema") in NATIVE_MANIFEST_SCHEMAS and not invalid_manifest else None
         native_member = native_members.get(folder) if isinstance(native_members, dict) else None
         creation_state = native_member.get("creation_state") if isinstance(native_member, dict) else None
+        role_state = role_map[folder].get("session_state")
+        pending = [item for item in (state.get("session_monitor") or {}).get("candidates", [])
+                   if item.get("role") == folder and item.get("state") != "resolved"]
+        verification = "未知" if state.get("session_monitor") is None else "待处理" if pending else "无待办"
+        detail = creation_state if creation_state in ("not-created", "creating", "pending-reconciliation", "registered") else None
+        if manifest.get("schema") in MERGED_MANIFEST_SCHEMAS:
+            if role_state is None:
+                readiness = "未知" if any(item.startswith(f"{folder}/session-state.json:")
+                                            for item in state["degraded"]) else "未登记"
+                termination = role_map[folder].get("terminate") or {}
+                exit_label = "退出已确认" if role_map[folder].get("exit_confirmation") == "confirmed" else "原退出待对账" if role_map[folder].get("exit_confirmation") == "conflict" else "等待本人退出" if termination else "首次状态待建立"
+                native_label = "原生已注册" if creation_state == "registered" else creation_state or "未知"
+                detail = f"原生：{native_label} · 就位：{readiness} · 回合：{exit_label} · 交接：未知 · 核实：{verification}"
+            else:
+                phase = {"working": "处理中", "listening": "持续监听", "waiting-confirmation": "等待确认",
+                         "waiting-dependency": "等待依赖", "waiting-user": "等待用户", "waiting-approval": "等待审批",
+                         "handing-off": "交接中", "terminating": "收尾中", "exited": "已退出"}.get(role_state.get("phase"), "未知")
+                handoff = role_state.get("handoff") or {}
+                send = handoff.get("send_state")
+                handoff_label = ("退出已确认" if handoff.get("kind") == "confirmed-exit" else
+                                 "已接收" if send == "entered" else "发送已接受" if send == "queued-awaiting-session-turn"
+                                 else "待对账" if handoff else "未交接")
+                readiness = role_state.get("readiness", {}).get("status")
+                ready_label = "已就位" if readiness == "confirmed" or role_type == "manager" and readiness == "ready" else "已登记"
+                run = "已完成" if role_state.get("status") == "completed" else "进行中"
+                detail = f"就位：{ready_label} · 回合：{run}·{phase} · 交接：{handoff_label} · 核实：{verification}"
+            if manifest.get("schema") == "maw.manifest/9":
+                detail = _display_text(detail + " · " + monitor_control_detail(state.get("session_monitor"), folder)
+                                       + " · 正式记录：" + reconciliation_detail(cancellation))
         members.append({
             "id": member_key,
             "role": role_type,
             "status": projected["status"],
             "label": projected["label"],
-            "detail": creation_state if creation_state in ("not-created", "creating", "pending-reconciliation", "registered") else None,
+            "detail": detail,
             "round": projected["round"],
             "task_kind": projected["task_kind"],
             "verdict": projected["verdict"],

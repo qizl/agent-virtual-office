@@ -33,11 +33,12 @@ MAX_JSON_DEPTH = 64
 HASH_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 OP_RE = re.compile(r"op-([0-9]{6,})-([A-Za-z0-9-]{1,80})\Z")
 TASK_REF_RE = re.compile(r"((?:decision-maker|executor|reviewer)-[0-9]+)/task-([0-9]{3,})(?:\.json)?\Z")
-WRITE_RE = re.compile(r"(?:task\.json|workflow\.json|(?:manager|decision-maker|executor|reviewer)-[0-9]+/(?:task-[0-9]{3,}\.json|ready\.json|terminate\.json|prompt\.md))\Z")
+WRITE_RE = re.compile(r"(?:task\.json|workflow\.json|(?:manager|decision-maker|executor|reviewer)-[0-9]+/(?:task-[0-9]{3,}\.json|ready\.json|session-state\.json|terminate\.json|prompt\.md))\Z")
 ACTION_KINDS = {"assign-dev", "create-plan-review-task", "create-review-task", "create-aggregate-review-task",
                 "confirm-ready", "set-node", "complete-node", "release-node", "append-release-association",
-                "cancel-request", "cancel-close", "finish-close", "add-role"}
+                "cancel-request", "cancel-close", "finish-request", "finish-close", "add-role"}
 PUBLICATIONS = {"assign-dev", "create-plan-review-task", "create-review-task", "create-aggregate-review-task"}
+REQUEST = {"cancel-request", "finish-request"}
 CLOSE = {"finish-close", "cancel-close"}
 ACTIVITIES = {"ready", "publication", "work", "delivery", "result", "rework", "coordination", "terminal"}
 MAX_TASK_REF_LENGTH = 128
@@ -147,7 +148,7 @@ def _dashboard_snapshot(state, sampled_at):
 def _current_signature(state):
     """Compare stored inputs, excluding clocks and transient projection fields."""
     return _canonical_digest({key: state.get(key) for key in (
-        "manifest", "workflow", "roles", "degraded", "listener_fresh", "handoff_present", "plan_state")})
+        "manifest", "workflow", "roles", "session_monitor", "degraded", "listener_fresh", "handoff_present", "plan_state")})
 
 
 def _validate_frame(snapshot):
@@ -241,14 +242,70 @@ def _validate_operation(op, name, state):
     if not _integer(workflow.get("revision")) or effective > workflow["revision"]:
         raise ValueError("operation revision is ahead of the workflow")
     writes = op.get("writes")
+    monitor_stop = action.get("monitor_stop")
+    monitor_write = "context/session-monitor.json"
+    selected_monitor = kind in REQUEST | CLOSE and state["manifest"].get("schema") == "maw.manifest/9"
+    if kind == "finish-request" and not selected_monitor:
+        raise ValueError("historical operation cannot adopt finish-request")
     if (not isinstance(writes, dict) or not 2 <= len(writes) <= 2 * projection.MAX_TASK_FILES + 2
             or not {"task.json", "workflow.json"}.issubset(writes)):
         raise ValueError("operation write set is invalid")
     for path, fingerprint in writes.items():
-        if (not isinstance(path, str) or not WRITE_RE.fullmatch(path) or not isinstance(fingerprint, dict)
+        if (not isinstance(path, str) or not (WRITE_RE.fullmatch(path) or selected_monitor and path == monitor_write)
+                or not isinstance(fingerprint, dict)
                 or not _digest(fingerprint.get("after"))
                 or (fingerprint.get("before") is not None and not _digest(fingerprint["before"]))):
             raise ValueError("operation fingerprints are invalid")
+    if selected_monitor:
+        if (not isinstance(monitor_stop, dict)
+                or set(monitor_stop) != {"schema", "operation_id", "generation", "postimage"}
+                or monitor_stop.get("schema") != "maw.session-monitor/2"
+                or monitor_write not in writes):
+            raise ValueError("stop monitor binding is invalid")
+        original_id = monitor_stop["operation_id"]
+        original = OP_RE.fullmatch(original_id) if isinstance(original_id, str) else None
+        if kind in REQUEST:
+            if original_id != identity:
+                raise ValueError("stop request identity is invalid")
+        elif (not original or int(original[1]) + 1 >= expected
+              or re.fullmatch(kind.removesuffix("-close") + r"[0-9a-f]{10}", original[2]) is None):
+            raise ValueError("stop close reference is invalid")
+        postimage = monitor_stop["postimage"]
+        try:
+            from session_monitor import _validate_ledger
+            _validate_ledger(postimage, state["manifest"], workflow)
+        except __import__("maw").MawError as exc:
+            raise ValueError("stop monitor state is invalid") from exc
+        stop = postimage.get("stop")
+        if (postimage["task_binding"]["task"] != state["task_id"]
+                or not isinstance(stop, dict) or stop.get("operation_id") != original_id
+                or stop.get("state") != ("requested" if kind in REQUEST else "closed")
+                or stop.get("generation") != monitor_stop["generation"]
+                or writes[monitor_write]["after"] != _written_digest(postimage)):
+            raise ValueError("stop monitor fingerprint is invalid")
+        # The action already embeds its frozen monitor state.
+        # When the producer also records complete postimages, bind every image
+        # to that same write set rather than trusting a second conflicting copy.
+        if "postimages" in op:
+            images = op["postimages"]
+            if (not isinstance(images, dict) or set(images) != set(writes)
+                    or any(not isinstance(image, dict) or writes[path]["after"] != _written_digest(image)
+                           for path, image in images.items())
+                    or images[monitor_write] != postimage
+                    or images["workflow.json"].get("definition_digest") != digest
+                    or images["workflow.json"].get("revision") != effective
+                    or not isinstance(images["workflow.json"].get("operations"), dict)
+                    or images["workflow.json"]["operations"].get("last") != {"op_id": identity, "action": kind}
+                    or images["task.json"].get("workflow_definition_digest") != digest
+                    or images["task.json"].get("schema") != "maw.manifest/9"):
+                raise ValueError("stop operation postimages are invalid")
+        expected_writes = {"task.json", "workflow.json", monitor_write}
+        if kind in REQUEST and isinstance(action.get("terminations"), dict):
+            expected_writes.update(f"{role}/terminate.json" for role in action["terminations"])
+        if set(writes) != expected_writes:
+            raise ValueError("stop operation write set is invalid")
+    elif monitor_stop is not None:
+        raise ValueError("historical operation cannot adopt monitor/2")
     _recorded_time(op.get("created_at"))
     if kind in PUBLICATIONS:
         task = action.get("task")
@@ -272,6 +329,7 @@ def _validate_operation(op, name, state):
         if (not isinstance(final_workflow, dict) or not isinstance(final_manifest, dict)
                 or final_workflow.get("definition_digest") != digest or final_workflow.get("revision") != expected
                 or final_manifest.get("workflow_definition_digest") != digest
+                or (selected_monitor and final_manifest.get("schema") != "maw.manifest/9")
                 or writes["workflow.json"]["after"] != _written_digest(final_workflow)
                 or writes["task.json"]["after"] != _written_digest(final_manifest)):
             raise ValueError("close record binding is invalid")
@@ -284,8 +342,20 @@ def _validate_operation(op, name, state):
             raise ValueError("close outcome is invalid")
     if kind in ("confirm-ready", "add-role") and action.get("role") not in state["roles"]:
         raise ValueError("operation role is invalid")
-    if kind == "confirm-ready" and f"{action['role']}/ready.json" not in writes:
-        raise ValueError("ready confirmation write is missing")
+    if kind == "confirm-ready":
+        import session_state as ss
+        selected = (f"{action['role']}/{ss.FILENAME}" if state["manifest"].get("schema") in projection.MERGED_MANIFEST_SCHEMAS
+                    else f"{action['role']}/ready.json")
+        if action.get("ready_path", f"{action['role']}/ready.json") != selected or selected not in writes:
+            raise ValueError("ready confirmation write is not the role's selected state")
+        if state["manifest"].get("schema") in projection.MERGED_MANIFEST_SCHEMAS:
+            try:
+                ready = ss.validate(action.get("ready"), action["role"])
+            except __import__("maw").MawError as exc:
+                raise ValueError("frozen role state is invalid") from exc
+            if (ready["readiness"]["status"] != "confirmed"
+                    or writes[selected]["after"] != _written_digest(ready)):
+                raise ValueError("ready confirmation fingerprint is invalid")
     if kind == "add-role":
         final_workflow, final_manifest = action.get("workflow"), action.get("manifest")
         role = action["role"]
@@ -299,16 +369,16 @@ def _validate_operation(op, name, state):
                 or writes["task.json"]["after"] != _written_digest(final_manifest)
                 or (writes.get(f"{role}/prompt.md") or {}).get("after") != "sha256:" + hashlib.sha256(prompt.encode()).hexdigest()):
             raise ValueError("member registration binding is invalid")
-    if kind == "cancel-request":
+    if kind in REQUEST:
         terminations = action.get("terminations")
         if not isinstance(terminations, dict):
-            raise ValueError("cancellation binding is invalid")
+            raise ValueError("termination request binding is invalid")
         for role, terminate in terminations.items():
             if (role not in state["roles"] or not isinstance(terminate, dict)
                     or terminate.get("schema") != projection.TERMINATE_SCHEMA
                     or terminate.get("status") != "initialized"
                     or (writes.get(f"{role}/terminate.json") or {}).get("after") != _written_digest(terminate)):
-                raise ValueError("cancellation write is invalid")
+                raise ValueError("termination request write is invalid")
     if kind in ("set-node", "complete-node", "release-node", "append-release-association"):
         if action.get("node") not in {node[0] for node in projection.workflow_nodes(workflow)}:
             raise ValueError("operation node is invalid")
@@ -320,8 +390,9 @@ def _validate_operation(op, name, state):
     elif kind == "add-role":
         unhashed_workflow = {key: value for key, value in action.items() if key != "workflow"}
         expected_suffix = "add" + _canonical_digest(unhashed_workflow)[:10]
-    elif kind == "cancel-request":
-        expected_suffix = "cancel" + _canonical_digest(action)[:10]
+    elif kind in REQUEST:
+        original_action = {key: value for key, value in action.items() if key != "monitor_stop"}
+        expected_suffix = kind.removesuffix("-request") + _canonical_digest(original_action)[:10]
     else:
         expected_suffix = _canonical_digest(action)[:10]
     if suffix != expected_suffix:
@@ -365,6 +436,21 @@ def _operation_records(state, task_dir, warnings):
     if conflicting:
         _warning(warnings, "operation-revision-conflict")
         records = [record for record in records if record[0] not in conflicting]
+    if state["manifest"].get("schema") == "maw.manifest/9":
+        by_identity = {record[1]: record for record in records}
+        bound = []
+        for record in records:
+            action = record[3]
+            if action["action"] in CLOSE:
+                stop = action["monitor_stop"]
+                original = by_identity.get(stop["operation_id"])
+                if (original is None or original[0] >= record[0]
+                        or original[3]["action"] != action["action"].replace("-close", "-request")
+                        or original[3]["monitor_stop"]["generation"] != stop["generation"]):
+                    _warning(warnings, "operation-record-invalid")
+                    continue
+            bound.append(record)
+        records = bound
     if not records:
         _warning(warnings, "operation-history-unavailable")
     else:
@@ -613,6 +699,8 @@ def _operation_fact(frame, state, action, known_tasks):
         return "terminal-record", "流程终局事务记录", _cue(_manager(frame), "coordination")
     if kind == "cancel-request":
         return "cancellation-record", "取消请求记录", _cue(_manager(frame), "coordination")
+    if kind == "finish-request":
+        return "finish-request-record", "完成请求记录", _cue(_manager(frame), "coordination")
     label = {"set-node": "节点状态变更记录", "complete-node": "节点完成记录", "release-node": "节点带问题释放记录",
              "append-release-association": "返修关联记录"}[kind]
     member = _manager(frame)
