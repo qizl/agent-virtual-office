@@ -18,3 +18,10 @@ class RuntimeCapacityTests(unittest.TestCase):
             with self.assertRaises(history.BridgeError):history._read_history_input(other)
             path.unlink();path.symlink_to(other)
             with self.assertRaises(history.BridgeError):history._read_history_input(path)
+    def test_hot_listener_uses_one_mib_in_standalone_reader(self):
+        from scripts import maw_projection as projection
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp).resolve()/projection.RUNTIME_REL/'fixture/manager-1/context/listener-state.json'
+            path.parent.mkdir(parents=True);path.write_bytes(b'x'*1_180_000)
+            value,reason=projection.read_json_capped(path)
+            self.assertIsNone(value);self.assertEqual('input-too-large',reason)

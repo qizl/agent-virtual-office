@@ -215,11 +215,19 @@ def _regular_file_fd(path: Path):
 
 def read_bytes_capped(path: Path) -> bytes:
     """All content reads use one bounded, non-follow regular-file reader."""
+    parts=Path(path).parts;runtime=Path(RUNTIME_REL).parts
+    matches=[i for i in range(len(parts)) if parts[i:i+len(runtime)]==runtime]
+    maximum=MAX_FILE_BYTES
+    if len(matches)==1:
+        tail=parts[matches[0]+len(runtime):]
+        if (len(tail)==4 and ROLE_FOLDER_RE.fullmatch(tail[1])
+                and tail[2:]==('context','listener-state.json')):
+            maximum=1_048_576
     with _regular_file_fd(path) as fd:
-        if os.fstat(fd).st_size > MAX_FILE_BYTES:
+        if os.fstat(fd).st_size > maximum:
             raise BridgeError("input-too-large", "runtime input exceeds the size limit", EXIT_REFUSED)
         chunks = []
-        remaining = MAX_FILE_BYTES + 1
+        remaining = maximum + 1
         while remaining:
             chunk = os.read(fd, min(65536, remaining))
             if not chunk:
@@ -281,6 +289,9 @@ def read_json_capped(path: Path):
         raw = read_bytes_capped(path)
     except FileNotFoundError:
         return None, "missing"
+    except BridgeError as exc:
+        if exc.code == "input-too-large":return None, exc.code
+        raise
     except OSError:
         return None, "corrupt"
     if len(raw) > MAX_FILE_BYTES:
@@ -1702,7 +1713,9 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
         plan_revision = plan_revision_observable(state)
         plan_drift_passed = plan_drift_after_pass_observable(state)
         cancelled_plan_drift = cancelled_plan_drift_observable(state)
-        if state["degraded"] and not (plan_revision or plan_drift_passed or cancelled_plan_drift):
+        optional_listener = bool(state["degraded"]) and all(
+            reason.startswith("listener-state.json:") for reason in state["degraded"])
+        if state["degraded"] and not (plan_revision or plan_drift_passed or cancelled_plan_drift or optional_listener):
             raise BridgeError("invalid-input", "task inputs are damaged or unsupported", EXIT_NO_DATA)
         sampled_at = int((now() if callable(now) else now) if now is not None else time.time() * 1000)
         producer = "dashboard-" + hashlib.sha256(f"{Path(project_root).resolve()}|{task_id}".encode()).hexdigest()[:24]
@@ -1711,6 +1724,9 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
             raw["quality_detail"] = PLAN_REVISION_DETAIL
         elif plan_drift_passed or cancelled_plan_drift:
             raw["quality_detail"] = PLAN_DRIFT_PASSED_DETAIL
+        if optional_listener:
+            raw["quality_detail"] = state["degraded"][0].split(":", 1)[1]
+            disable_interactions(raw)
         if cancelled_plan_drift:
             disable_interactions(raw)
     except BridgeError:
