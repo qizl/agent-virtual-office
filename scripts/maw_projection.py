@@ -522,11 +522,14 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
         }
 
     listener_fresh = None
-    listener, why = read_json_capped(checked_path(task_dir, "context", "listener-state.json"))
-    if isinstance(listener, dict):
-        listener_fresh = bool(listener.get("updated_at"))
-    elif why not in (None, "missing"):
-        degraded.append(f"listener-state.json:{why}")
+    listener_paths = ([f"{folder}/context/listener-state.json" for folder in sorted(roles)]
+                      if manifest.get("schema") in NATIVE_MANIFEST_SCHEMAS else ["context/listener-state.json"])
+    for relative in listener_paths:
+        listener, why = read_json_capped(checked_path(task_dir, *Path(relative).parts))
+        if isinstance(listener, dict):
+            listener_fresh = bool(listener_fresh or listener.get("updated_at"))
+        elif why not in (None, "missing"):
+            degraded.append(f"{relative.removeprefix('context/')}:{why}")
 
     handoff_present = False
     try:
@@ -622,6 +625,18 @@ def fingerprint(state: dict) -> str:
         for task in state["roles"][folder]["tasks"]:
             hasher.update(f"{folder}/task-{task.get('seq')}".encode())
             hasher.update(json.dumps(task, sort_keys=True, ensure_ascii=False).encode())
+    if (state.get("manifest") or {}).get("schema") in NATIVE_MANIFEST_SCHEMAS:
+        for folder in sorted(state["roles"]):
+            path=checked_path(task_dir,folder,"context","listener-state.json")
+            try:
+                hasher.update(read_bytes_capped(path))
+            except FileNotFoundError:
+                hasher.update(b"listener:absent")
+            except BridgeError as exc:
+                if exc.code!="input-too-large":raise
+                info=path.lstat()
+                hasher.update(json.dumps([exc.code,info.st_dev,info.st_ino,info.st_size,
+                    info.st_mtime_ns,info.st_ctime_ns]).encode())
     for key in ("listener_fresh", "handoff_present", "plan_state"):
         hasher.update(f"{key}={state.get(key)}".encode())
     return hasher.hexdigest()
@@ -1714,7 +1729,8 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
         plan_drift_passed = plan_drift_after_pass_observable(state)
         cancelled_plan_drift = cancelled_plan_drift_observable(state)
         optional_listener = bool(state["degraded"]) and all(
-            reason.startswith("listener-state.json:") for reason in state["degraded"])
+            (reason.startswith("listener-state.json:") or reason.split(":", 1)[0].endswith("/context/listener-state.json"))
+            for reason in state["degraded"])
         if state["degraded"] and not (plan_revision or plan_drift_passed or cancelled_plan_drift or optional_listener):
             raise BridgeError("invalid-input", "task inputs are damaged or unsupported", EXIT_NO_DATA)
         sampled_at = int((now() if callable(now) else now) if now is not None else time.time() * 1000)
