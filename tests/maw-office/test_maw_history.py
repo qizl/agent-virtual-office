@@ -112,6 +112,43 @@ def member_registration(directory, role="reviewer-2", revision=2):
 
 
 class HistoryTest(unittest.TestCase):
+    def test_current_and_historical_workflow_contracts_keep_live_and_history_reads_zero_write(self):
+        for version in (1, 2, 3):
+            with self.subTest(version=version):
+                root, directory = runtime()
+                workflow = json.loads((directory / "workflow.json").read_bytes())
+                workflow["schema"] = f"maw.workflow/{version}"
+                fixtures.write(directory / "workflow.json", workflow)
+
+                def tree():
+                    return {str(path.relative_to(root)): (path.stat().st_mtime_ns, path.read_bytes())
+                            for path in root.rglob("*") if path.is_file()}
+
+                before = tree()
+                state = history.projection.read_runtime_state(root, TASK)
+                self.assertEqual(state["workflow"], workflow)
+                self.assertNotIn("workflow.json:unknown-schema", state["degraded"])
+                live = history.projection.read_snapshot(root, TASK, now=12345)
+                recorded = read(root)
+                self.assertEqual(live["workflow"], recorded["final_snapshot"]["workflow"])
+                self.assertEqual(recorded["final_snapshot"]["quality"], "ok")
+                self.assertEqual(before, tree())
+
+    def test_unknown_workflow_contract_remains_rejected_without_writes(self):
+        root, directory = runtime()
+        workflow = json.loads((directory / "workflow.json").read_bytes())
+        workflow["schema"] = "maw.workflow/99"
+        fixtures.write(directory / "workflow.json", workflow)
+        before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        state = history.projection.read_runtime_state(root, TASK)
+        self.assertIsNone(state["workflow"])
+        self.assertIn("workflow.json:unknown-schema", state["degraded"])
+        with self.assertRaises(history.BridgeError) as raised:
+            history.projection.read_snapshot(root, TASK, now=12345)
+        self.assertEqual(raised.exception.code, "invalid-input")
+        self.assertEqual(before, {str(path.relative_to(root)): path.read_bytes()
+                                  for path in root.rglob("*") if path.is_file()})
+
     def test_registered_member_is_absent_before_the_verified_add_role(self):
         root, directory = runtime()
         first = operation(directory, {"action": "complete-node", "node": "develop"}, revision=1)
