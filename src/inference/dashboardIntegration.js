@@ -17,7 +17,8 @@ const STALE_MS = 120_000
 // The whitelist maps each to a precise localized message; unknown codes keep
 // the safe generic read-failed text, never a raw response body.
 const READ_ERROR_CODES = new Set([
-  'invalid-input', 'input-inconsistent', 'unsafe-file-type', 'member-limit', 'payload-too-large',
+  'invalid-input', 'unsupported-schema', 'corrupt-json', 'invalid-initialization',
+  'input-inconsistent', 'unsafe-file-type', 'member-limit', 'payload-too-large',
 ])
 
 // Compile from defaults once, independently of the currently visible live scene.
@@ -181,6 +182,14 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
       const stopChoreography = choreographyCleanup
       choreographyCleanup = null
       stopChoreography?.()
+      if (state === 'error' && lastValidAt != null && store.getState().mawMeta != null) {
+        // Retain only this binding's trusted picture, immediately marked stale.
+        // A failure cannot leave old activity or factual interactions running
+        // until the longer no-response timeout expires.
+        isStale = true
+        store.getState().freezeMawSnapshot(code || 'read-failed')
+        state = 'stale'
+      }
     }
     if (['error', 'missing', 'configuration-error', 'stale'].includes(state) && code && code !== reportedFailure) {
       console.warn('[Dashboard] synchronization:', code)

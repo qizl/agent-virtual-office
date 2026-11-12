@@ -120,13 +120,26 @@ class DashboardReadTest(unittest.TestCase):
         path.write_text("broken", encoding="utf-8")
         with self.assertRaises(projection.BridgeError) as error:
             projection.read_snapshot(root, "maw-synth-001")
-        self.assertEqual(error.exception.code, "invalid-input")
+        self.assertEqual(error.exception.code, "corrupt-json")
+        self.assertEqual(error.exception.input_name, "workflow.json")
         state = projection.read_runtime_state(root, "maw-synth-001")
         state["_inconsistent"] = True
         with mock.patch.object(projection, "read_with_consistency", return_value=state):
             with self.assertRaises(projection.BridgeError) as error:
                 projection.read_snapshot(root, "maw-synth-001")
         self.assertEqual(error.exception.code, "input-inconsistent")
+
+    def test_unknown_format_keeps_a_safe_relative_input_name(self):
+        root = fixtures.build_runtime(fixtures.uuid_tmp())
+        path = root / RUNTIME_REL / "maw-synth-001" / "task.json"
+        value = json.loads(path.read_text(encoding="utf-8"))
+        value["schema"] = "maw.manifest/99"
+        path.write_text(json.dumps(value), encoding="utf-8")
+        with self.assertRaises(projection.BridgeError) as error:
+            projection.read_snapshot(root, "maw-synth-001")
+        self.assertEqual(error.exception.code, "unsupported-schema")
+        self.assertEqual(error.exception.input_name, "task.json")
+        self.assertNotIn(str(root), str(error.exception))
 
     def test_windows_reparse_guard_does_not_follow_targets(self):
         info = mock.Mock(st_mode=stat.S_IFDIR, st_file_attributes=0x400)

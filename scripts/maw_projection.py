@@ -25,11 +25,31 @@ sys.dont_write_bytecode = True
 
 SCHEMA = "avo.maw-snapshot/1"
 RUNTIME_REL = ".agents/plugins/ai-engineering-kit/skills/multi-agent-workflow/.runtime"
-MANIFEST_SCHEMAS = {f"maw.manifest/{version}" for version in range(1, 10)}
-MERGED_MANIFEST_SCHEMAS = frozenset({"maw.manifest/8", "maw.manifest/9"})
-NATIVE_MANIFEST_SCHEMAS = frozenset({f"maw.manifest/{version}" for version in range(5, 10)})
-WORKFLOW_SCHEMAS = {"maw.workflow/1", "maw.workflow/2", "maw.workflow/3"}
-TASK_SCHEMAS = {"maw.task/2", "maw.task/3", "maw.task/4"}
+# A standalone legacy bridge keeps its finite historical observation contract.
+# Embedded MAW readers derive the current formats from the workflow owner.
+# A missing owner never authorizes skipping native initialization validation.
+try:
+    from workflow_support import format_contract as _format_contract, MawError as _OwnerError
+except ModuleNotFoundError as exc:
+    if exc.name != "workflow_support":
+        raise
+    _formats = None
+    _OWNER_ERRORS = ()
+else:
+    _formats = _format_contract()
+    _OWNER_ERRORS = (_OwnerError,)
+MANIFEST_SCHEMAS = (_formats["manifest"] if _formats else
+                    frozenset(f"maw.manifest/{version}" for version in range(1, 10)))
+MERGED_MANIFEST_SCHEMAS = (_formats["merged_manifest"] if _formats else
+                           frozenset({"maw.manifest/8", "maw.manifest/9"}))
+NATIVE_MANIFEST_SCHEMAS = (_formats["native_manifest"] if _formats else
+                           frozenset(f"maw.manifest/{version}" for version in range(5, 10)))
+WORKFLOW_SCHEMAS = (_formats["workflow"] if _formats else
+                    frozenset({"maw.workflow/1", "maw.workflow/2", "maw.workflow/3"}))
+TASK_SCHEMAS = (_formats["task"] if _formats else
+                frozenset({"maw.task/2", "maw.task/3", "maw.task/4"}))
+MONITORED_MANIFEST_SCHEMAS = frozenset({"maw.manifest/9"}) | (
+    {_formats["current_manifest"]} if _formats else set())
 READY_SCHEMA = "maw.ready/1"
 TERMINATE_SCHEMA = "maw.terminate/1"
 ROLE_TYPES = ("decision-maker", "executor", "manager", "reviewer")
@@ -53,10 +73,11 @@ EXIT_INTERRUPTED = 130
 
 
 class BridgeError(Exception):
-    def __init__(self, code: str, message: str, exit_code: int):
+    def __init__(self, code: str, message: str, exit_code: int, *, input_name: str | None = None):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        self.input_name = input_name
 
 
 def log(message: str) -> None:
@@ -420,7 +441,7 @@ def control_input_observations(directory: Path, manifest: dict, folders) -> dict
     roles = {name for name in manifest.get("roles", []) if isinstance(name, str) and ROLE_FOLDER_RE.fullmatch(name)}
     roles.update(name for name in folders if ROLE_FOLDER_RE.fullmatch(name))
     paths = [directory / "task.json"]
-    if manifest.get("schema") == "maw.manifest/9":
+    if manifest.get("schema") in MONITORED_MANIFEST_SCHEMAS:
         paths.extend(ss.termination_inventory(directory))
     for role in sorted(roles):
         paths.extend((directory / role / "ready.json", directory / role / ss.FILENAME,
@@ -472,6 +493,9 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
             from codex_sessions import validate_manifest
             from maw import MawError
             validate_manifest(manifest)
+        except ImportError as exc:
+            raise BridgeError("projection-unavailable", "native contract validation is unavailable", EXIT_NO_DATA,
+                              input_name="task.json") from exc
         except (MawError, AttributeError, ValueError, TypeError, KeyError):
             # This observer degrades an invalid contract; it never repairs state.
             degraded.append("task.json:invalid-initialization")
@@ -1160,7 +1184,7 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
                 task["_mtime"] = None
         role_map[folder] = role
     cancellation = None
-    if manifest.get("schema") == "maw.manifest/9" and isinstance((workflow or {}).get("finish"), dict):
+    if manifest.get("schema") in MONITORED_MANIFEST_SCHEMAS and isinstance((workflow or {}).get("finish"), dict):
         import maw
         cancellation = maw.cancellation_projection(manifest, workflow["finish"],
                         {name: value.get("terminate") for name, value in role_map.items()})
@@ -1203,7 +1227,7 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
                 ready_label = "已就位" if readiness == "confirmed" or role_type == "manager" and readiness == "ready" else "已登记"
                 run = "已完成" if role_state.get("status") == "completed" else "进行中"
                 detail = f"就位：{ready_label} · 回合：{run}·{phase} · 交接：{handoff_label} · 核实：{verification}"
-            if manifest.get("schema") == "maw.manifest/9":
+            if manifest.get("schema") in MONITORED_MANIFEST_SCHEMAS:
                 detail = _display_text(detail + " · " + monitor_control_detail(state.get("session_monitor"), folder)
                                        + " · 正式记录：" + reconciliation_detail(cancellation))
         members.append({
@@ -1746,6 +1770,21 @@ def cancelled_plan_drift_observable(state: dict) -> bool:
             and manifest.get("status") == "cancelled")
 
 
+def _input_failure(state: dict) -> BridgeError:
+    """Classify a failed observation without disclosing input bytes or paths."""
+    reasons = state.get("degraded") or []
+    for suffix, code, message in (
+            (":unknown-schema", "unsupported-schema", "task format is unsupported"),
+            (":corrupt", "corrupt-json", "task JSON is damaged"),
+            (":invalid-initialization", "invalid-initialization", "native initialization or role binding is invalid")):
+        for reason in reasons:
+            if isinstance(reason, str) and reason.endswith(suffix):
+                return BridgeError(code, message, EXIT_NO_DATA, input_name=reason[:-len(suffix)])
+    if "task.json:missing" in reasons:
+        return BridgeError("task-not-found", "task is unavailable", EXIT_NO_DATA, input_name="task.json")
+    return BridgeError("invalid-input", "task inputs are invalid", EXIT_NO_DATA)
+
+
 def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
     """Read one fixed task and return the Node channel's accepted snapshot shape.
 
@@ -1761,11 +1800,10 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
         raise BridgeError("invalid-task", "task identity is invalid", EXIT_USAGE)
     try:
         state = read_with_consistency(Path(project_root), task_id, 30)
-        if state.get("manifest") is None:
-            missing = any(reason == "task.json:missing" for reason in state["degraded"])
-            raise BridgeError("task-not-found" if missing else "invalid-input", "task is unavailable" if missing else "task inputs are invalid", EXIT_NO_DATA)
         if state.get("_inconsistent"):
             raise BridgeError("input-inconsistent", "task inputs changed during observation", EXIT_NO_DATA)
+        if state.get("manifest") is None:
+            raise _input_failure(state)
         plan_revision = plan_revision_observable(state)
         plan_drift_passed = plan_drift_after_pass_observable(state)
         cancelled_plan_drift = cancelled_plan_drift_observable(state)
@@ -1773,7 +1811,7 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
             (reason.startswith("listener-state.json:") or reason.split(":", 1)[0].endswith("/context/listener-state.json"))
             for reason in state["degraded"])
         if state["degraded"] and not (plan_revision or plan_drift_passed or cancelled_plan_drift or optional_listener):
-            raise BridgeError("invalid-input", "task inputs are damaged or unsupported", EXIT_NO_DATA)
+            raise _input_failure(state)
         sampled_at = int((now() if callable(now) else now) if now is not None else time.time() * 1000)
         producer = "dashboard-" + hashlib.sha256(f"{Path(project_root).resolve()}|{task_id}".encode()).hexdigest()[:24]
         raw = validate_snapshot(build_snapshot(state, producer, 1, sampled_at))
@@ -1788,6 +1826,8 @@ def read_snapshot(project_root: Path, task_id: str, *, now=None) -> dict:
             disable_interactions(raw)
     except BridgeError:
         raise
+    except _OWNER_ERRORS as exc:
+        raise BridgeError("invalid-input", "task owner contract is invalid", EXIT_NO_DATA) from exc
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise BridgeError("read-failed", "task inputs could not be read", EXIT_NO_DATA) from exc
     snapshot = {

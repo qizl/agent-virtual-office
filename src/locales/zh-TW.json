@@ -19,7 +19,7 @@
   "maw": {
     "empty": "等待 MAW 快照資料——執行 scripts/maw-office.py --serve 讓團隊進場。",
     "emptyDashboard": "正在與所選 MAW 任務同步——失敗時可在此重試，或回 Dashboard 檢視任務。",
-    "stale": "MAW 快照已過期（生產者租約失效）——動畫已暫停。",
+    "stale": "MAW 快照已過期——動畫已暫停。",
     "planRevision": "方案修訂進行中——成員依已觀察事實顯示，部分資訊暫無法確認。",
     "planDrifted": "方案檔案與任務快照不一致——成員依已記錄事實顯示，任務狀態保持不變。",
     "lastSample": "上次取樣"
@@ -488,6 +488,9 @@
       "request-timeout": "請求逾時",
       "read-failed": "無法讀取所選任務",
       "invalid-input": "所選任務的輸入內容無效或已損壞",
+      "unsupported-schema": "所選任務格式不受支援，請管理員檢查 task.json、workflow.json 與已安裝的讀取器。",
+      "corrupt-json": "所選任務的 JSON 已損壞，請管理員檢查輸入檔案。",
+      "invalid-initialization": "任務初始化或角色綁定無效，請管理者診斷此任務。",
       "input-inconsistent": "觀察期間任務輸入持續變更，請重試",
       "unsafe-file-type": "任務包含不安全的檔案連結或類型",
       "member-limit": "任務超過 50 位成員的顯示上限",

@@ -679,6 +679,18 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(useOfficeStore.getState().dashboardSync.state).toBe('missing')
   })
 
+  it.each(['unsupported-schema', 'corrupt-json', 'invalid-initialization'])(
+    'shows the safe classification for %s without exposing response prose', async (code) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ ok: false,
+        error: { code, message: '/private/raw input', input: '/private/input' } }, 400)))
+      cleanup = startDashboardIntegration(useOfficeStore, config)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(useOfficeStore.getState().dashboardSync).toMatchObject({ state: 'error', code })
+      expect(useOfficeStore.getState().agents).toEqual({})
+      expect(JSON.stringify(useOfficeStore.getState().dashboardSync)).not.toContain('/private')
+    },
+  )
+
   it('maps whitelisted visualization error codes and keeps unknown ones generic', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(reply({ ok: false, error: { code: 'input-inconsistent' } }, 400))
@@ -730,7 +742,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(fetchMock.mock.calls.every(([url]) => String(url).includes('/api/visualization/state?'))).toBe(true)
   })
 
-  it('client-stales after exactly 120s without valid responses, freezes movement and recovers current facts', async () => {
+  it('freezes at the first failed observation, retains the 120s timeout diagnostic and recovers current facts', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(reply({ ok: true, data: envelope() }))
       .mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetchMock)
@@ -740,8 +752,11 @@ describe('Dashboard fixed binding and lifecycle', () => {
     const original = useOfficeStore.getState().agents[id]
     useOfficeStore.setState({ agents: { [id]: { ...original, inGroupEvent: true, isMoving: true,
       groupTarget: { x: 400, y: 244 }, journeyTarget: { x: 400, y: 244 } } } })
-    await vi.advanceTimersByTimeAsync(119999)
-    expect(useOfficeStore.getState().mawMeta.quality).toBe('ok')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(useOfficeStore.getState().dashboardSync).toMatchObject({ state: 'stale', code: 'read-failed' })
+    expect(useOfficeStore.getState().mawMeta.quality).toBe('stale')
+    expect(useOfficeStore.getState().agents[id]).toMatchObject({ behavior: 'idle', isMoving: false, inGroupEvent: false, groupTarget: null, journeyTarget: null })
+    await vi.advanceTimersByTimeAsync(117999)
     await vi.advanceTimersByTimeAsync(1)
     expect(useOfficeStore.getState().mawMeta.quality).toBe('stale')
     expect(useOfficeStore.getState().agents[id]).toMatchObject({ behavior: 'idle', isMoving: false, inGroupEvent: false, groupTarget: null, journeyTarget: null })
@@ -819,7 +834,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().dashboardSync.state).toBe('error')
+    expect(useOfficeStore.getState().dashboardSync.state).toBe('stale')
     await vi.advanceTimersByTimeAsync(2000)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
     expect(useOfficeStore.getState().mawMeta.dashboard_recovery).toBe(1)
@@ -860,14 +875,14 @@ describe('Dashboard fixed binding and lifecycle', () => {
     const releasedClaims = vi.spyOn(useOfficeStore.getState(), 'releaseAgentDoorClaims')
     try {
       await vi.advanceTimersByTimeAsync(stage === 'conversation' ? 1900 : 2000)
-      expect(useOfficeStore.getState().dashboardSync.state).toBe('error')
+      expect(useOfficeStore.getState().dashboardSync.state).toBe('stale')
       for (const agent of Object.values(useOfficeStore.getState().agents)) {
         expect(agent).toMatchObject({ inGroupEvent: false, isMoving: false, groupTarget: null, journeyTarget: null })
         expect(agent.behavior).not.toBe('chat')
         expect(releasedClaims).toHaveBeenCalledWith(agent.id)
       }
       expect(taskFacts()).toEqual(originalFacts)
-      expect(useOfficeStore.getState().mawMeta).toMatchObject({ quality: 'ok', handoffs: [edge] })
+      expect(useOfficeStore.getState().mawMeta).toMatchObject({ quality: 'stale', handoffs: [edge] })
       await vi.advanceTimersByTimeAsync(10_000)
       expect(taskFacts()).toEqual(originalFacts)
       expect(Object.values(useOfficeStore.getState().agents).every((a) => !a.inGroupEvent && a.behavior !== 'chat')).toBe(true)
@@ -894,7 +909,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
     expect(useOfficeStore.getState().agents['member1~executor'].inGroupEvent).toBe(true)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().dashboardSync.state).toBe('error')
+    expect(useOfficeStore.getState().dashboardSync.state).toBe('stale')
     await vi.advanceTimersByTimeAsync(7000)
     const current = useOfficeStore.getState()
     expect(current.dashboardSync.state).toBe('synced')
