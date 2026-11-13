@@ -365,9 +365,10 @@ def optional_listener_observation(task_dir: Path, relative: str):
     return listener, None, token
 
 
-def read_json_schema(path: Path, allowed: set[str]):
+def read_json_schema(path: Path, allowed: set[str], *, json_reader=None):
     """Read a JSON object and verify its declared schema; unknown schemas degrade."""
-    data, degraded = read_json_capped(path)
+    reader = read_json_capped if json_reader is None else json_reader
+    data, degraded = reader(path)
     if data is None:
         return None, degraded
     if not isinstance(data, dict) or data.get("schema") not in allowed:
@@ -472,16 +473,24 @@ def merge_control_observations(observations: dict, captured: dict) -> bool:
     return unchanged
 
 
-def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None) -> dict:
+def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None, json_reader=None) -> dict:
     """Read the Dashboard-identical file set for one task. Returns the raw state
     plus per-input degradation markers; never writes anything. A caller may
-    validate task records before sorting; the default live contract is unchanged.
+    validate task records before sorting or provide a stricter read-only decoder;
+    the default live contract is unchanged.
     """
+    reader = read_json_capped if json_reader is None else json_reader
+
+    def read_schema(path, allowed):
+        if json_reader is None:
+            return read_json_schema(path, allowed)
+        return read_json_schema(path, allowed, json_reader=reader)
+
     task_dir = safe_resolve(project_root, f"{RUNTIME_REL}/{task_id}")
     degraded: list[str] = []
     manifest_contract_valid = True
 
-    manifest, why = read_json_schema(checked_path(task_dir, "task.json"), MANIFEST_SCHEMAS)
+    manifest, why = read_schema(checked_path(task_dir, "task.json"), MANIFEST_SCHEMAS)
     if manifest is None:
         degraded.append(f"task.json:{why}")
         return {"degraded": degraded, "manifest": None, "project_root": project_root, "task_id": task_id,
@@ -503,7 +512,7 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
             # Quarantine the entire untrusted manifest, not just members. Do not
             # let malformed status/roster/archive leak into later projections.
             manifest = {"schema": manifest["schema"], "status": "unknown", "roles": []}
-    workflow, why = read_json_schema(checked_path(task_dir, "workflow.json"), WORKFLOW_SCHEMAS)
+    workflow, why = read_schema(checked_path(task_dir, "workflow.json"), WORKFLOW_SCHEMAS)
     if workflow is None and why != "missing":
         degraded.append(f"workflow.json:{why}")
 
@@ -545,10 +554,10 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
                 ready, why = None, "invalid-session-state"
             control_consistent = merge_control_observations(control_reads, capture) and control_consistent
         else:
-            ready, why = read_json_schema(checked_path(entry, source_name), {READY_SCHEMA})
+            ready, why = read_schema(checked_path(entry, source_name), {READY_SCHEMA})
         if ready is None and why != "missing":
             degraded.append(f"{folder}/{source_name}:{why}")
-        terminate, why = read_json_schema(checked_path(entry, "terminate.json"), {TERMINATE_SCHEMA})
+        terminate, why = read_schema(checked_path(entry, "terminate.json"), {TERMINATE_SCHEMA})
         if terminate is None and why != "missing":
             degraded.append(f"{folder}/terminate.json:{why}")
         task_records = []
@@ -563,9 +572,9 @@ def read_runtime_state(project_root: Path, task_id: str, *, task_validator=None)
             children = children[:MAX_TASK_FILES]
         for child in children:
             if task_validator is None:
-                task, why = read_json_schema(checked_path(entry, child.name), TASK_SCHEMAS)
+                task, why = read_schema(checked_path(entry, child.name), TASK_SCHEMAS)
             else:
-                task, why = read_json_capped(checked_path(entry, child.name))
+                task, why = reader(checked_path(entry, child.name))
                 if why is None and not task_validator(task):
                     task, why = None, "invalid-task"
             if task is None:
@@ -1268,13 +1277,17 @@ def build_snapshot(state: dict, producer_id: str, seq: int, sampled_at: int) -> 
     return snapshot
 
 
-def read_with_consistency(project_root: Path, task_id: str, stall_minutes: int, *, task_validator=None) -> dict:
+def read_with_consistency(project_root: Path, task_id: str, stall_minutes: int, *, task_validator=None,
+                          json_reader=None) -> dict:
     """Read, fingerprint, re-read; a still-moving tree publishes concurrent-update
     degraded instead of pretending the mix is valid (plan §4.2.4)."""
     def read():
-        if task_validator is None:
-            return read_runtime_state(project_root, task_id)
-        return read_runtime_state(project_root, task_id, task_validator=task_validator)
+        options = {}
+        if task_validator is not None:
+            options["task_validator"] = task_validator
+        if json_reader is not None:
+            options["json_reader"] = json_reader
+        return read_runtime_state(project_root, task_id, **options)
 
     state = read()
     state["_stall_minutes"] = stall_minutes

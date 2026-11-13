@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -112,6 +113,15 @@ def member_registration(directory, role="reviewer-2", revision=2):
 
 
 class HistoryTest(unittest.TestCase):
+    def test_history_uses_canonical_projection_without_replacing_its_decoder(self):
+        self.assertIs(history.projection, sys.modules["maw_projection"])
+        self.assertIsNot(history.projection.read_json_capped, history._read_history_json_capped)
+        reader = history.projection.read_json_capped
+        root, directory = runtime(executor_tasks=[fixtures.task(1, status="dev-complete")])
+        operation(directory, {"action": "complete-node", "node": "develop"})
+        self.assertTrue(read(root)["eligible"])
+        self.assertIs(reader, history.projection.read_json_capped)
+
     def test_current_and_historical_workflow_contracts_keep_live_and_history_reads_zero_write(self):
         for version in (1, 2, 3):
             with self.subTest(version=version):
@@ -145,6 +155,9 @@ class HistoryTest(unittest.TestCase):
         self.assertIn("workflow.json:unknown-schema", state["degraded"])
         with self.assertRaises(history.BridgeError) as raised:
             history.projection.read_snapshot(root, TASK, now=12345)
+        self.assertEqual(raised.exception.code, "unsupported-schema")
+        with self.assertRaises(history.BridgeError) as raised:
+            read(root)
         self.assertEqual(raised.exception.code, "invalid-input")
         self.assertEqual(before, {str(path.relative_to(root)): path.read_bytes()
                                   for path in root.rglob("*") if path.is_file()})

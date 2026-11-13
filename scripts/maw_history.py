@@ -11,7 +11,6 @@ import copy
 import datetime as dt
 import hashlib
 import heapq
-import importlib.util
 import json
 import os
 import re
@@ -21,9 +20,16 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-_spec = importlib.util.spec_from_file_location("maw_history_projection", Path(__file__).with_name("maw_projection.py"))
-projection = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(projection)
+try:
+    from aiekit._source_loader import authority as _source_authority
+except ModuleNotFoundError as exc:
+    if exc.name not in {"aiekit", "aiekit._source_loader"}:
+        raise
+    # Standalone AVO uses the same canonical projection module.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import maw_projection as projection
+else:
+    projection = _source_authority.import_verified("maw_projection", Path(__file__).with_name("maw_projection.py"))
 BridgeError = projection.BridgeError
 
 SCHEMA = "avo.maw-history/1"
@@ -104,11 +110,6 @@ def _read_history_input(path):
 def _read_history_json_capped(path):
     data, why, _digest = _read_history_input(path)
     return data, why
-
-
-# This projection module is loaded privately for history. Its per-file boundary
-# also covers the consistency reader without changing the live projection API.
-projection.read_json_capped = _read_history_json_capped
 
 
 def _integer(value, minimum=1):
@@ -212,7 +213,7 @@ def _task_records(state, task_dir, warnings):
         if limited:
             _warning(warnings, "task-input-limit")
         for name in names:
-            task, why = projection.read_json_capped(projection.checked_path(role_dir, name))
+            task, why = _read_history_json_capped(projection.checked_path(role_dir, name))
             if why or not _task_shape(task) or name != f"task-{task['seq']:03d}.json":
                 _warning(warnings, "task-record-invalid")
                 continue
@@ -268,7 +269,7 @@ def _validate_operation(op, name, state):
     writes = op.get("writes")
     monitor_stop = action.get("monitor_stop")
     monitor_write = "context/session-monitor.json"
-    selected_monitor = kind in REQUEST | CLOSE and state["manifest"].get("schema") == "maw.manifest/9"
+    selected_monitor = kind in REQUEST | CLOSE and state["manifest"].get("schema") in projection.MONITORED_MANIFEST_SCHEMAS
     if kind == "finish-request" and not selected_monitor:
         raise ValueError("historical operation cannot adopt finish-request")
     if (not isinstance(writes, dict) or not 2 <= len(writes) <= 2 * projection.MAX_TASK_FILES + 2
@@ -317,11 +318,13 @@ def _validate_operation(op, name, state):
                            for path, image in images.items())
                     or images[monitor_write] != postimage
                     or images["workflow.json"].get("definition_digest") != digest
+                    or images["workflow.json"].get("schema") not in projection.WORKFLOW_SCHEMAS
+                    or images["workflow.json"].get("schema") != workflow.get("schema")
                     or images["workflow.json"].get("revision") != effective
                     or not isinstance(images["workflow.json"].get("operations"), dict)
                     or images["workflow.json"]["operations"].get("last") != {"op_id": identity, "action": kind}
                     or images["task.json"].get("workflow_definition_digest") != digest
-                    or images["task.json"].get("schema") != "maw.manifest/9"):
+                    or images["task.json"].get("schema") != state["manifest"].get("schema")):
                 raise ValueError("stop operation postimages are invalid")
         expected_writes = {"task.json", "workflow.json", monitor_write}
         if kind in REQUEST and isinstance(action.get("terminations"), dict):
@@ -351,9 +354,11 @@ def _validate_operation(op, name, state):
     if kind in CLOSE:
         final_workflow, final_manifest = action.get("workflow"), action.get("manifest")
         if (not isinstance(final_workflow, dict) or not isinstance(final_manifest, dict)
+                or final_workflow.get("schema") not in projection.WORKFLOW_SCHEMAS
+                or final_workflow.get("schema") != workflow.get("schema")
                 or final_workflow.get("definition_digest") != digest or final_workflow.get("revision") != expected
                 or final_manifest.get("workflow_definition_digest") != digest
-                or (selected_monitor and final_manifest.get("schema") != "maw.manifest/9")
+                or (selected_monitor and final_manifest.get("schema") != state["manifest"].get("schema"))
                 or writes["workflow.json"]["after"] != _written_digest(final_workflow)
                 or writes["task.json"]["after"] != _written_digest(final_manifest)):
             raise ValueError("close record binding is invalid")
@@ -460,7 +465,7 @@ def _operation_records(state, task_dir, warnings):
     if conflicting:
         _warning(warnings, "operation-revision-conflict")
         records = [record for record in records if record[0] not in conflicting]
-    if state["manifest"].get("schema") == "maw.manifest/9":
+    if state["manifest"].get("schema") in projection.MONITORED_MANIFEST_SCHEMAS:
         by_identity = {record[1]: record for record in records}
         bound = []
         for record in records:
@@ -740,12 +745,15 @@ def read_history(project_root: Path, task_id: str, *, project: str, now=None) ->
     if not isinstance(project, str) or not project or len(project) > 4096:
         raise BridgeError("invalid-project", "project identity is invalid", projection.EXIT_USAGE)
     try:
-        state = projection.read_with_consistency(Path(project_root), task_id, 30, task_validator=_task_shape)
+        state = projection.read_with_consistency(Path(project_root), task_id, 30, task_validator=_task_shape,
+                                                json_reader=_read_history_json_capped)
         if state.get("manifest") is None:
             missing = "task.json:missing" in state["degraded"]
             raise BridgeError("task-not-found" if missing else "invalid-input", "task is unavailable", projection.EXIT_NO_DATA)
         if state.get("_inconsistent"):
             raise BridgeError("input-inconsistent", "task inputs changed during observation", projection.EXIT_NO_DATA)
+        if "workflow.json:unknown-schema" in state["degraded"]:
+            raise BridgeError("invalid-input", "workflow contract is unavailable", projection.EXIT_NO_DATA)
         baseline = _current_signature(state)
         warnings = []
         workflow = state.get("workflow")
@@ -842,7 +850,8 @@ def read_history(project_root: Path, task_id: str, *, project: str, now=None) ->
             step["snapshot"]["producer_seq"] = index
         # Enumeration reads a separate bounded input set. Refuse a response if
         # the current workflow or role files changed while history was read.
-        after = projection.read_with_consistency(Path(project_root), task_id, 30, task_validator=_task_shape)
+        after = projection.read_with_consistency(Path(project_root), task_id, 30, task_validator=_task_shape,
+                                                json_reader=_read_history_json_capped)
         if after.get("_inconsistent") or _current_signature(after) != baseline:
             raise BridgeError("input-inconsistent", "task inputs changed during history observation", projection.EXIT_NO_DATA)
         if _operation_input_fingerprint(task_dir) != operation_fingerprint:
