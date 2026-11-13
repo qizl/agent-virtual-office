@@ -1,7 +1,7 @@
 // Fixed-selection, same-origin Dashboard transport. Each mounted view owns its requests,
 // timers, ordering cursor and choreography; no shared "current task" is consulted.
 import { detectIntegrationConfig } from '../systems/platformDetect.js'
-import { startMawChoreography, workSeatFor, restSeatFor } from '../systems/mawChoreography.js'
+import { startMawChoreography, workSeatFor, restSeatFor, MAW_DESK_WORK_SEATS, isMawDeskSeat } from '../systems/mawChoreography.js'
 import { loadWorkSeatCache, saveWorkSeatCache } from '../systems/mawWorkSeatCache.js'
 import { createDashboardHistoryController } from './dashboardHistory.js'
 import { buildHistoryPresentation, sampleHistoryPresentation, prepareHistoryTimeline } from './dashboardHistoryChoreography.js'
@@ -29,15 +29,23 @@ export function historyRosterFor(steps, cachedSeats = null) {
   const roster = {}
   const occupied = new Set(), resting = new Set()
   const reserved = new Map()
+  const members = new Map()
   for (const step of steps) {
     for (const member of step.snapshot.members) {
-      const id = `${member.id}~${member.role}`
-      if (reserved.has(id) || member.role === 'manager') continue
-      const cached = cachedSeats?.get(member.id)
-      if (!cached || occupied.has(`${cached.x},${cached.y}`)) continue
-      reserved.set(id, { ...cached })
-      occupied.add(`${cached.x},${cached.y}`)
+      members.set(`${member.id}~${member.role}`, member)
     }
+  }
+  // Reserve established real desks across the entire history roster first.
+  // Old floor-overflow bindings may yield only when a real desk is available.
+  const returning = [...members].sort(([, a], [, b]) =>
+    Number(isMawDeskSeat(cachedSeats?.get(b.id))) - Number(isMawDeskSeat(cachedSeats?.get(a.id))))
+  for (const [id, member] of returning) {
+    if (member.role === 'manager') continue
+    const cached = cachedSeats?.get(member.id)
+    if (!cached || occupied.has(`${cached.x},${cached.y}`)) continue
+    if (!isMawDeskSeat(cached) && MAW_DESK_WORK_SEATS.some((desk) => !occupied.has(`${desk.x},${desk.y}`))) continue
+    reserved.set(id, { ...cached })
+    occupied.add(`${cached.x},${cached.y}`)
   }
   for (const step of steps) {
     for (const member of step.snapshot.members) {

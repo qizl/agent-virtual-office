@@ -14,7 +14,7 @@ import { PET_TYPES, nextPetType } from './petState.js'
 import { pruneRecentPicks } from './behaviorEngine.js'  // AVO-180: prune on eviction
 import { isValidTheme, DEFAULT_THEME } from './theme.js'
 import { recordEpisode, isNewBlockedEpisode } from './recurringFailure.js'
-import { workSeatFor, restSeatFor, phaseOf, clampToMemberZone, clampToRestZone, clampToMeetingZone, clampToVisible } from './mawChoreography.js' // shared MAW seat planner (store and choreography must agree)
+import { workSeatFor, restSeatFor, phaseOf, clampToMemberZone, clampToRestZone, clampToMeetingZone, clampToVisible, MAW_DESK_WORK_SEATS, isMawDeskSeat } from './mawChoreography.js' // shared MAW seat planner (store and choreography must agree)
 import { AGENT_CARRY_FIELDS } from '../utils/statusFields.js'
 import {
   createDoorClaimState,
@@ -598,6 +598,11 @@ function mawSeatIsClear(seat, occupied, rect) {
     && !occupied.some((other) => visuallyOverlapping(seat, other))
 }
 
+function mawCachedSeatCanStay(seat, occupied, rect) {
+  return mawSeatIsClear(seat, occupied, rect) && (isMawDeskSeat(seat)
+    || !MAW_DESK_WORK_SEATS.some((desk) => mawSeatIsClear(desk, occupied, rect)))
+}
+
 function freeMawSeat(preferred, occupied, rect) {
   const clamped = clampToVisible(clampToFloor(preferred))
   if (mawSeatIsClear(clamped, occupied, rect)) return clamped
@@ -712,12 +717,14 @@ function applyMawSnapshotImpl(s, envelope) {
   }
   // Reserve every returning member before newcomers scan the random seat pool.
   // Snapshot order must never let a newcomer take a later member's cached desk.
-  for (const member of snapshot?.members || []) {
+  const returningMembers = [...(snapshot?.members || [])].sort((a, b) =>
+    Number(isMawDeskSeat(mawWorkSeatCache.get(b?.id))) - Number(isMawDeskSeat(mawWorkSeatCache.get(a?.id))))
+  for (const member of returningMembers) {
     if (!member || member.role === 'manager' || !MAW_ROSTER_BY_ID.has(member.role)) continue
     const id = `${member.id}~${member.role}`
     if (workBindings.has(id)) continue
     const cached = mawWorkSeatCache.get(member.id)
-    if (!mawSeatIsClear(cached, occupied, ZONE_FLOOR_RECTS.mainOffice)) continue
+    if (!mawCachedSeatCanStay(cached, occupied, ZONE_FLOOR_RECTS.mainOffice)) continue
     const seat = { ...cached }
     workBindings.set(id, seat)
     occupied.push(seat)
@@ -737,7 +744,7 @@ function applyMawSnapshotImpl(s, envelope) {
         // the figure at its established desk. Manager keeps the gate
         // (workSeatFor pins it, and the cache never stores managers).
         const cached = member.role === 'manager' ? null : mawWorkSeatCache.get(member.id)
-        if (cached && mawSeatIsClear(cached, occupied, rect)) workSeat = { ...cached }
+        if (cached && mawCachedSeatCanStay(cached, occupied, rect)) workSeat = { ...cached }
         for (let index = 0; index < 50 && !workSeat; index += 1) {
           const candidate = clampToVisible(clampToFloor(workSeatFor(member.role, index)))
           if (mawSeatIsClear(candidate, occupied, rect)) {

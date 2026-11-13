@@ -33,6 +33,8 @@ During a live nonterminal workflow, CR-6 keeps the existing 90-second eligibilit
 
 CR-15 separately permits a bounded localStorage cache of member keys and assigned workstation coordinates for each fixed project/task. It stores neither live positions nor task contents, snapshots or execution facts. Initial allocation follows CR-3; existing valid assignments are reserved for the entire roster before newcomers receive seats, independent of snapshot or historical appearance order. Live hydration, subsequent walks and historical playback reuse those assignments. Persist accepted assignments before an iframe can be discarded, without rewriting unchanged background polls. Keep the eight most recently written tasks in order across page reloads; storage failure remains nonfatal. The CR-1 sessionStorage animation bit retains its separate lifecycle.
 
+CR-3 fills the preferred randomized role group first, then nearby unoccupied physical desks before using floor overflow. Exhausting a one-desk reviewer group does not justify a floor post while another desk is vacant. On re-entry, reserve all established physical desk bindings before considering old floor bindings; a cached overflow post yields to a safely available physical desk. Preserve established desk owners and valid overflow when physical capacity is exhausted. Live and history use the same desk preference. Existing assignments and movement within a mounted live scene remain stable; this cache correction takes effect on a new mount.
+
 ## 4. Controls And Lifecycle
 
 - Pause freezes playback and presentation motion. Resume preserves the remaining step time.

@@ -152,6 +152,8 @@ const WORK_BLOCKS = {
   row2: [{ x: 260, y: 264 }, { x: 140, y: 264 }],
   corner: [{ x: 140, y: 384 }],
 }
+export const MAW_DESK_WORK_SEATS = Object.values(WORK_BLOCKS).flat()
+export const isMawDeskSeat = (seat) => !!seat && MAW_DESK_WORK_SEATS.some((desk) => desk.x === seat.x && desk.y === seat.y)
 const ROLE_WORK_CLUSTERS = (() => {
   const shuffle = (list) => {
     // `list` may be an ARRAY OF ARRAYS (desk groups) — copy deeply; a naive
@@ -172,12 +174,22 @@ const ROLE_WORK_CLUSTERS = (() => {
   }
 })()
 
+// A small role block must not send its next member onto bare floor while a
+// real desk is vacant. Keep the preferred block, then try the nearest desks.
+const ROLE_WORK_DESKS = Object.fromEntries(Object.entries(ROLE_WORK_CLUSTERS).map(([role, cluster]) => {
+  if (role === 'manager') return [role, []]
+  const distance = (desk) => Math.min(...cluster.map((seat) => (seat.x - desk.x) ** 2 + (seat.y - desk.y) ** 2))
+  const remaining = MAW_DESK_WORK_SEATS.filter((desk) => !cluster.some((seat) => seatKey(seat) === seatKey(desk)))
+    .sort((a, b) => distance(a) - distance(b))
+  return [role, [...cluster, ...remaining]]
+}))
+
 /** Working seat: the role's cluster seat (adjacent per role, random group per
- * page load); members beyond the cluster's desks fall back to the overflow
- * pool. CR-2: the manager's working seat is the GATE booth. */
+ * page load); try other real desks before the overflow pool. CR-2: the
+ * manager's working seat is the GATE booth. */
 export function workSeatFor(role, perRoleCount) {
   if (role === 'manager') return { ...MANAGER_GATE }
-  const cluster = ROLE_WORK_CLUSTERS[role] ?? []
+  const cluster = ROLE_WORK_DESKS[role] ?? []
   if (perRoleCount < cluster.length) return { ...cluster[perRoleCount] }
   // Clamp only as a defensive bound — a valid snapshot (≤ 50 members) can never
   // exhaust the cluster + overflow pool, so no two members ever share a seat.
@@ -622,7 +634,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     if (!seat) {
       seat = cached && !claimed.has(seatKey(cached)) ? { ...cached } : null
     }
-    for (const candidate of [...(ROLE_WORK_CLUSTERS[role] ?? []), ...MAW_EXTRA_WORK_SEATS]) {
+    for (const candidate of [...(ROLE_WORK_DESKS[role] ?? []), ...MAW_EXTRA_WORK_SEATS]) {
       if (seat) break
       if (claimed.has(seatKey(candidate))) continue
       seat = { ...candidate }
