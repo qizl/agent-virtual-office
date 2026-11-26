@@ -753,6 +753,7 @@ function AgentCharacter({ agent }) {
   useLocale() // re-render on language change
   const name = charName(id)
   const agentState = useOfficeStore((s) => s.agents[id])
+  const mawMember = agentState?.mawMember
   const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.mawMeta?.dashboard_history))
   const historyAgent = useOfficeStore((s) => s.dashboardHistoryPresentation?.agents[id])
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
@@ -1358,6 +1359,7 @@ function AgentCharacter({ agent }) {
       }
 
       const agent = store.agents[id]
+      if (agent?.mawMember) return
       if (!agent) {
         timerRef.current = setTimeout(doSchedule, 3000)
         return
@@ -1402,13 +1404,6 @@ function AgentCharacter({ agent }) {
       // effect, not a per-agent rate). Read-only; keeping an agent at its desk is honest + R1-safe.
       const outTripCount = Object.values(store.agents).filter((a) => a && a.journeyTarget).length
       const next = getNextBehavior(id, agent.status || 'idle', new Date().getHours(), store.mood || 'normal', teamPulse, outTripCount)
-      if (agent.mawMember) {
-        // Snapshot-owned member (multi-agent-workflow-office-animation §1.1.5): never
-        // retarget the animation, never speak ambient dialogue. Keep the timing loop.
-        next.behaviorId = agent.behavior
-        next.expression = agent.expression
-        next.bubble = null
-      }
       // Guard the re-schedule delay: a non-finite or non-positive duration would make
       // setTimeout(doSchedule, nextDelay) fire on the next tick, spinning the behavior
       // chain in a tight CPU loop. Fall back to the 8s default if the value is unusable.
@@ -1531,6 +1526,8 @@ function AgentCharacter({ agent }) {
 
   // Start behavior loop — with watchdog to restart if chain dies
   useEffect(() => {
+    // MAW choreography owns behavior and movement, including breaks and terminal roaming.
+    if (mawMember) return
     const delay = 500 + Math.random() * 3000
     timerRef.current = setTimeout(doSchedule, delay)
 
@@ -1540,7 +1537,7 @@ function AgentCharacter({ agent }) {
     const lastBehaviorRef = { behavior: null, since: Date.now() }
     const watchdog = setInterval(() => {
       const agent = useOfficeStore.getState().agents[id]
-      if (!agent) return
+      if (!agent || agent.mawMember) return
       // Behavior is held externally (group event or active session) — a frozen
       // behavior value is expected here, not a dead chain. Refresh the clock so
       // the watchdog resumes cleanly once the agent returns to an ambient state.
@@ -1575,7 +1572,7 @@ function AgentCharacter({ agent }) {
       clearTimeout(timerRef.current)
       clearInterval(watchdog)
     }
-  }, [doSchedule, id])
+  }, [doSchedule, id, mawMember])
 
   const setSelectedAgent = useOfficeStore((s) => s.setSelectedAgent)
 
