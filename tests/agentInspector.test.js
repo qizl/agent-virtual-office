@@ -592,6 +592,21 @@ describe('AgentInspector — planning status', () => {
 // AVO-213 — predictable keyboard focus path. The effects need a real DOM (verified live in a
 // browser); here the markup contract and the focus helpers are pinned with a tiny fake document.
 describe('AgentInspector focus path (AVO-213)', () => {
+  it('anchors the clicked replay actor to its displayed position after seeking', async () => {
+    const playback = { integration: 'dashboard', mawMeta: { dashboard_history: true } }
+    const first = await renderInspectorWithMocks({
+      ...playback,
+      dashboardHistoryPresentation: { agents: { dev: { position: { x: 535, y: 250 } } } },
+    })
+    const afterSeek = await renderInspectorWithMocks({
+      ...playback,
+      dashboardHistoryPresentation: { agents: { dev: { position: { x: 640, y: 320 } } } },
+    })
+
+    expect(first).toMatch(/<line x1="535"[^>]*x2="535" y2="210"/)
+    expect(afterSeek).toMatch(/<line x1="640"[^>]*x2="640" y2="280"/)
+  })
+
   it('renders as a named dialog that can take programmatic focus, plus a close button', async () => {
     const markup = await renderInspectorWithMocks()
     expect(markup).toMatch(/role="dialog"[^>]*aria-label="Developer"/)

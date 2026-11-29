@@ -789,9 +789,8 @@ function AgentCharacter({ agent }) {
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
   const historyStage = useOfficeStore((s) => s.dashboardHistoryPresentation?.stage)
   const reducedMotion = useOfficeStore((s) => s.reducedMotion)
-  const { active: officeAppearance } = useOfficeAppearance()
-  // The Pixel pack has no MAW role art. Keep their distinct Classic bodies.
-  const appearance = mawMember ? 'classic' : officeAppearance
+  const { active: appearance } = useOfficeAppearance()
+  const mawStale = useOfficeStore((s) => s.mawMeta?.quality === 'stale')
   const cozyInteractions = useCozyInteractions()
   // AVO-132: session effort level intensifies the working glow ring (folded in from the
   // removed ThinkingAura). Subscribe to just `effort` so we re-render only when it changes.
@@ -1693,11 +1692,19 @@ function AgentCharacter({ agent }) {
   const displayedWalkFrame = presentation?.walkFrame ?? walkFrame
   const displayedFacing = presentation?.facing || state.facing || 'down'
   // A seek to a vertical-facing frame must not inherit the last rendered frame's direction.
-  const sideFacing = historical ? 'right' : rememberSideFacing(sideFacingRef, displayedFacing)
-  // R1 option C: sitting at one's own desk -> back view, lower body behind the chair. Pixel only
-  // sits once that role has a REVIEWED back-view asset; otherwise it keeps the front master.
-  const seated = !historical && isSeatedAtDesk({ id, position: pos, isWalking, isMoving: state.isMoving, inGroupEvent: state.inGroupEvent, status: state.status || 'idle' })
-    && (appearance !== 'pixel' || pixelHasBackView(resolvePixelRole(id)))
+  const sideFacing = historical ? presentation?.sideFacing || 'right' : rememberSideFacing(sideFacingRef, displayedFacing)
+  // MAW follows the bound work chair. A replay's sampled pose owns motion and handoff
+  // presentation, while the corresponding record still owns the status.
+  const seated = (!historical || Boolean(presentation)) && !(mawMember && mawStale) && isSeatedAtDesk({
+    id,
+    position: pos,
+    isWalking: displayedWalking,
+    isMoving: historical ? false : state.isMoving,
+    inGroupEvent: historical ? presentation?.behavior === 'chat' : state.inGroupEvent,
+    status: state.status,
+    mawMember,
+    workSeat: state.maw?.workSeat,
+  }) && (appearance !== 'pixel' || pixelHasBackView(resolvePixelRole(id)))
   const session = state.session || null
 
   // Name tag dimensions — memoized on `name`. estimateTextWidth runs a per-codepoint

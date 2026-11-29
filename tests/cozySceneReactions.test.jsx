@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // spec_ref: docs/specs/cozy-interactions.md C2/C3. Inspect real render output and
 // exercise the component's actual handlers with a small, DOM-free hook runner.
-const env = vi.hoisted(() => ({ enabled: false, reducedMotion: false, externalStatus: {}, slots: [], index: 0, effects: [], cleanups: [] }))
+const env = vi.hoisted(() => ({
+  enabled: false, reducedMotion: false, externalStatus: {}, agents: {},
+  mode: 'agentcortex', integration: null, mawMeta: null,
+  slots: [], index: 0, effects: [], cleanups: [],
+}))
 vi.mock('../src/components/useCozyInteractions.js', () => ({ useCozyInteractions: () => env.enabled }))
 vi.mock('../src/systems/store.js', () => ({ useOfficeStore: (select) => select({
   reducedMotion: env.reducedMotion,
   officePet: true, mood: 'normal', externalStatus: env.externalStatus,
-  agents: {}, activeEvent: null, sceneScale: 1, petType: 'cat',
+  agents: env.agents, mode: env.mode, integration: env.integration, mawMeta: env.mawMeta,
+  activeEvent: null, sceneScale: 1, petType: 'cat',
 }) }))
 vi.mock('react', async (original) => {
   const real = await original()
@@ -58,6 +63,7 @@ const officePet = () => {
 beforeEach(() => {
   env.cleanups.forEach((fn) => fn?.())
   env.enabled = false; env.reducedMotion = false; env.externalStatus = {}; env.slots = []; env.cleanups = []; env.effects = []
+  env.agents = {}; env.mode = 'agentcortex'; env.integration = null; env.mawMeta = null
   vi.useRealTimers()
 })
 
@@ -147,6 +153,31 @@ describe('type-specific pet acknowledgement', () => {
     // Even a subsequent click while waiting must not re-add a cosmetic pose.
     officePet().props.onClick()
     expect(markup(officePet())).not.toContain('data-cozy-pet-reaction')
+  })
+  it.each(['blocked', 'awaiting-approval'])('live MAW %s preempts the heart and enhanced reaction', (status) => {
+    vi.useFakeTimers()
+    Object.assign(env, { enabled: true, reducedMotion: true, mode: 'maw', integration: 'dashboard' })
+    env.agents = { 'task~executor': { mawMember: true, status: 'working', position: { x: 340, y: 364 } } }
+    officePet().props.onClick()
+    expect(markup(officePet())).toContain('data-cozy-pet-reaction="cat"')
+
+    env.agents['task~executor'].status = status
+    const attention = officePet()
+    expect(attention.props['data-office-pet']).toBe(PET_MODES.HIDE)
+    expect(attention.props['data-petted']).toBeUndefined()
+    expect(markup(attention)).not.toMatch(/♥|data-cozy-pet-reaction/)
+    officePet().props.onClick()
+    expect(markup(officePet())).not.toMatch(/♥|data-cozy-pet-reaction/)
+  })
+  it('does not turn recorded MAW blockers into interactive pet behavior', () => {
+    vi.useFakeTimers()
+    Object.assign(env, { enabled: true, mode: 'maw', integration: 'dashboard', mawMeta: { dashboard_history: true } })
+    env.agents = { 'task~executor': { mawMember: true, status: 'blocked', position: { x: 340, y: 364 } } }
+    const historical = officePet()
+    expect(historical.props['data-office-pet']).toBe(PET_MODES.WANDER)
+    expect(historical.props.onClick).toBeUndefined()
+    expect(historical.props.onKeyDown).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
   })
   it('off still shows only the baseline heart and exposes no new keyboard target', () => {
     vi.useFakeTimers(); env.reducedMotion = true

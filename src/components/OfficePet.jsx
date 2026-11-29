@@ -46,10 +46,19 @@ function nearTarget(from) {
   return clampToFloor({ x, y })
 }
 
+function isDashboardHistory(state) {
+  return state.integration === 'dashboard' && Boolean(state.mawMeta?.dashboard_history)
+}
+
+function liveAttentionByAgent(state) {
+  // MAW projects the live task's observed statuses directly onto its roster.
+  return state.mode === 'maw' && !isDashboardHistory(state) ? state.agents : state.externalStatus
+}
+
 export default function OfficePet() {
   useLocale()
   const officePet = useOfficeStore((s) => s.officePet)
-  const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.mawMeta?.dashboard_history))
+  const historical = useOfficeStore(isDashboardHistory)
   const cozyEnabled = useCozyInteractions() && !historical
   // Recorded scenes have no ambient journeys or newly generated reaction beats.
   const reducedMotion = useOfficeStore((s) => s.reducedMotion) || historical
@@ -58,12 +67,12 @@ export default function OfficePet() {
   // AVO-171: counts `blocked` AND `awaiting-approval` (a permission-prompt wait is still a real
   // "needs-you" blocker) so the hide-on-blocker honesty guarantee can't be bypassed by the 90s
   // blocked→awaiting-approval idle-gap reclassification.
-  const blockedCount = useOfficeStore((s) => countAttentionBlockers(s.externalStatus))
+  const blockedCount = useOfficeStore((s) => countAttentionBlockers(liveAttentionByAgent(s)))
   // #39: the position of a currently-blocked agent (so the pet can trot over and "point at" it). A
   // PRIMITIVE "x,y" string → stable re-render; reads the store's already-published agent.position
   // (read-only — never HOME_POSITIONS / movement internals).
   const blockedAgentPos = useOfficeStore((s) => {
-    const id = firstAttentionBlockerId(s.externalStatus)
+    const id = firstAttentionBlockerId(liveAttentionByAgent(s))
     const p = id && s.agents[id]?.position
     return p && Number.isFinite(p.x) ? `${Math.round(p.x)},${Math.round(p.y)}` : null
   })
@@ -108,14 +117,17 @@ export default function OfficePet() {
   const [reaction, setReaction] = useState(0)
   const reactionTimer = useRef(null)
   const reactionSerial = useRef(0)
-  const canReact = cozyEnabled && blockedCount === 0 &&
+  const canPet = !historical && blockedCount === 0 &&
     (mode === PET_MODES.WANDER || mode === PET_MODES.NAP || mode === PET_MODES.EXCITED)
+  const canReact = cozyEnabled && canPet
+  const showPetted = petted && canPet
   useEffect(() => {
     setReaction(0)
     clearTimeout(reactionTimer.current)
     return () => clearTimeout(reactionTimer.current)
   }, [canReact, petType, mode, officePet])
   const pet = () => {
+    if (!canPet) return
     firePetted()
     if (!canReact) return
     clearTimeout(reactionTimer.current)
@@ -191,7 +203,7 @@ export default function OfficePet() {
     <g
       data-office-pet={mode}
       data-pet-type={petType}
-      data-petted={petted && !historical ? '1' : undefined}
+      data-petted={showPetted ? '1' : undefined}
       aria-hidden={cozyEnabled ? undefined : 'true'}
       role={cozyEnabled ? 'button' : undefined}
       tabIndex={cozyEnabled ? 0 : undefined}
@@ -229,7 +241,7 @@ export default function OfficePet() {
         )}
         {/* click-♥ shows ONLY in a calm/neutral base mode so it can never compete with — or visually
             contradict — a real-signal beat (a ♥ over a hiding/alerting pet would read dishonestly). */}
-        {petted && !historical && (mode === PET_MODES.WANDER || mode === PET_MODES.NAP || mode === PET_MODES.EXCITED) && (
+        {showPetted && (
           <text x={0} y={-9} fontSize="6" textAnchor="middle" fill="#E2588B" aria-hidden="true"
             style={reducedMotion ? undefined : { animation: 'pet-heart 1s ease-out both' }}>♥</text>
         )}

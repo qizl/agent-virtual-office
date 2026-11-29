@@ -52,6 +52,17 @@ describe('resolvePixelRole', () => {
     expect(resolvePixelRole(undefined)).toBe('pm')
     expect(resolvePixelRole('toString')).toBe('pm') // no prototype leakage
   })
+
+  it.each([
+    ['manager', 'gate'],
+    ['decision-maker', 'arch'],
+    ['executor', 'dev'],
+    ['reviewer', 'qa'],
+  ])('gives a MAW %s a distinct reviewed appearance and gait', (role, expected) => {
+    const pixelRole = resolvePixelRole(`registered-member~${role}`)
+    expect(pixelRole).toBe(expected)
+    expect(Object.keys(PIXEL_V1_PACK.roles[pixelRole].views).filter(view => view.startsWith('walk-side-'))).toHaveLength(4)
+  })
 })
 
 describe('pixelBodyPlacement (image-local only — world feet stay at local 0,0)', () => {

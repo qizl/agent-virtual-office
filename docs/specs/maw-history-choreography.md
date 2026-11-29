@@ -35,6 +35,14 @@ CR-15 separately permits a bounded localStorage cache of member keys and assigne
 
 CR-3 fills the preferred randomized role group first, then nearby unoccupied physical desks before using floor overflow. Exhausting a one-desk reviewer group does not justify a floor post while another desk is vacant. On re-entry, reserve all established physical desk bindings before considering old floor bindings; a cached overflow post yields to a safely available physical desk. Preserve established desk owners and valid overflow when physical capacity is exhausted. Live and history use the same desk preference. Existing assignments and movement within a mounted live scene remain stable; this cache correction takes effect on a new mount.
 
+### Office appearance in MAW
+
+MAW honors the Office Classic/Pixel preference in the canvas and roster. Manager, decision-maker, executor, and reviewer reuse the reviewed Gate, Architect, Developer, and QA Pixel art respectively. Role labels and statuses still come from the workflow. Replay walks sample all four gait phases and the last horizontal heading from the compiled route, so the same timeline position has the same pose after a seek.
+
+A stationary member in a working, planning, or thinking state may sit only at its assigned physical workstation. Poses during travel and handoff, inactive or attention-required states, and gate or floor overflow positions remain upright. Reviewed action poses follow the existing Office precedence. In replay, the sampled pose supplies position and motion, and the recorded frame supplies status.
+
+Clicking a replay member or its speech bubble opens the inspector at that member's sampled position. Seeking updates the anchor without changing the historical facts. Settings, inspection, paper star, and postcard are local presentation controls. Live pet reactions yield to observed MAW blockers; replay never generates actor or pet reactions.
+
 ## 4. Controls And Lifecycle
 
 - Pause freezes playback and presentation motion. Resume preserves the remaining step time.

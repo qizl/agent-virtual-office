@@ -101,24 +101,26 @@ function route(from, target) {
 }
 
 export function sampleHistoryRoute(points, ratio) {
-  if (ratio >= 1) {
-    const a = points.at(-2) || points[0], b = points.at(-1)
-    return { ...b, facing: calcFacing(a.x, a.y, b.x, b.y) }
-  }
+  return sampleRoutePose(points, ratio).position
+}
+
+function sampleRoutePose(points, ratio, sideFacing = 'right') {
   const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y))
   const total = lengths.reduce((a, b) => a + b, 0)
   let distance = clamp(ratio) * total
   for (let i = 0; i < lengths.length; i += 1) {
     const length = lengths[i]
-    if (distance <= length || i === lengths.length - 1) {
+    const a = points[i], b = points[i + 1]
+    const facing = calcFacing(a.x, a.y, b.x, b.y)
+    if (facing === 'left' || facing === 'right') sideFacing = facing
+    if (i === lengths.length - 1 || (ratio < 1 && distance <= length)) {
+      if (ratio >= 1) return { position: { ...b, facing }, sideFacing }
       const t = length ? distance / length : 1
-      const a = points[i], b = points[i + 1]
-      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
-        facing: calcFacing(a.x, a.y, b.x, b.y) }
+      return { position: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, facing }, sideFacing }
     }
     distance -= length
   }
-  return { ...points.at(-1), facing: 'down' }
+  return { position: { ...points.at(-1), facing: 'down' }, sideFacing }
 }
 
 function actionPosition(base, cue, elapsed, active) {
@@ -166,15 +168,18 @@ function scheduleOpening(entries, stepId) {
 
 function plannedEntryPosition(entry, elapsed) {
   let position = { ...entry.from, facing: 'down' }
+  let sideFacing = entry.sideFacing || 'right'
   let moving = false
   for (const leg of entry.segments) {
     if (elapsed < leg.start_ms) break
     const ratio = leg.end_ms === leg.start_ms ? 1 : clamp((elapsed - leg.start_ms) / (leg.end_ms - leg.start_ms))
-    position = sampleHistoryRoute(leg.path, leg.ease ? ease(ratio) : ratio)
+    const sample = sampleRoutePose(leg.path, leg.ease ? ease(ratio) : ratio, sideFacing)
+    position = sample.position
+    sideFacing = sample.sideFacing
     moving = elapsed < leg.end_ms && leg.distance > 1
     if (elapsed < leg.end_ms) break
   }
-  return { position, moving }
+  return { position, moving, sideFacing }
 }
 
 function degradeHistoryPlan(plan, warnings) {
@@ -200,6 +205,7 @@ function degradeHistoryPlan(plan, warnings) {
 export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
   if (!Array.isArray(steps) || steps.length > HISTORY_MAX_STEPS) throw new Error('history-timeline-invalid')
   const positions = {}
+  const sideFacings = {}
   const plans = [], starts = [], warnings = new Set()
   let duration_ms = 0
   let workflowStarted = false
@@ -219,7 +225,7 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
       const base = workflowStarted && !step.snapshot?.terminal
         ? (agent.maw?.workSeat || agent.position) : (agent.maw?.restSeat || agent.position)
       const active = cue?.actor_member_id === member.id
-      entries[id] = { from: { ...from }, base: { ...base }, active,
+      entries[id] = { from: { ...from }, base: { ...base }, active, sideFacing: sideFacings[id] || 'right',
         related: cue?.related_member_ids.includes(member.id) || false,
         gesture: gesture(active ? cue : null, { ...agent, maw: { ...agent.maw, verdict: member.verdict } }),
         segments: [segment(from, base)] }
@@ -296,7 +302,10 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
     starts.push(duration_ms)
     duration_ms += plan.duration_ms
     plans.push(plan)
-    for (const [id, entry] of Object.entries(entries)) positions[id] = { ...(entry.terminalBase || entry.base) }
+    for (const [id, entry] of Object.entries(entries)) {
+      positions[id] = { ...(entry.terminalBase || entry.base) }
+      sideFacings[id] = plannedEntryPosition(entry, plan.duration_ms).sideFacing
+    }
   }
   return { plans, starts, duration_ms, warnings: [...warnings] }
 }
@@ -309,9 +318,10 @@ function sampleCompiledPresentation(plan, progress) {
     && elapsed >= plan.handoff.talk_start_ms && elapsed < plan.handoff.talk_end_ms
   for (const [id, entry] of Object.entries(plan.entries)) {
     const sample = plannedEntryPosition(entry, elapsed)
-    let position = sample.position
     const locating = plan.seek && progress.locating
-    if (locating) position = sampleHistoryRoute(entry.seekPath, ease(progress.transition_elapsed_ms / 500))
+    const { position, sideFacing } = locating
+      ? sampleRoutePose(entry.seekPath, ease(progress.transition_elapsed_ms / 500), sample.sideFacing)
+      : sample
     const participant = plan.handoff && [plan.handoff.sender, plan.handoff.recipient].includes(id)
     let facing = position.facing || 'down'
     if (talking && participant && !locating) {
@@ -326,9 +336,9 @@ function sampleCompiledPresentation(plan, progress) {
     const gesture = plan.terminal || returningToTerminal || opening ? { behavior: 'idle', expression: 'normal' }
       : talking && participant && !locating ? { behavior: 'chat', expression: entry.gesture.expression } : entry.gesture
     agents[id] = { ...gesture, position, active: !plan.terminal && entry.active, related: !plan.terminal && entry.related,
-      isMoving, facing, frame: Math.floor(elapsed / 150) % 4,
+      isMoving, facing, sideFacing, frame: Math.floor(elapsed / 150) % 4,
       walkFrame: opening && !locating
-        ? Math.floor(Math.max(0, elapsed - entry.segments[0].start_ms) / WALK_FRAME_INTERVAL) % 2
+        ? Math.floor(Math.max(0, elapsed - entry.segments[0].start_ms) / WALK_FRAME_INTERVAL) % 4
         : Math.floor((locating ? progress.transition_elapsed_ms : elapsed) / 150) % 4 }
   }
   const links = talking && !progress.locating ? [{ from: agents[plan.handoff.sender].position, to: agents[plan.handoff.recipient].position }] : []
@@ -376,16 +386,17 @@ export function sampleHistoryPresentation(plan, progress) {
   const agents = {}
   for (const [id, entry] of Object.entries(plan.entries)) {
     const action = actionPosition(entry.base, plan.cue, elapsed, entry.active)
-    let position
-    if (plan.seek && progress.locating) position = sampleHistoryRoute(entry.seekPath, ease(progress.transition_elapsed_ms / 500))
-    else if (!plan.seek && elapsed < 1200) position = sampleHistoryRoute(entry.path, ease(elapsed / 1200))
-    else position = { ...action, facing: 'down' }
+    let sample
+    if (plan.seek && progress.locating) sample = sampleRoutePose(entry.seekPath, ease(progress.transition_elapsed_ms / 500))
+    else if (!plan.seek && elapsed < 1200) sample = sampleRoutePose(entry.path, ease(elapsed / 1200))
+    else sample = { position: { ...action, facing: 'down' }, sideFacing: 'right' }
+    const { position, sideFacing } = sample
     const moving = (plan.seek && progress.locating && progress.transition_elapsed_ms < 500
       && Math.hypot(entry.from.x - action.x, entry.from.y - action.y) > 1)
       || (!plan.seek && elapsed < 1200 && Math.hypot(entry.from.x - entry.base.x, entry.from.y - entry.base.y) > 1)
       || (entry.active && ['delivery', 'publication', 'rework'].includes(plan.cue?.activity) && elapsed > 1200 && elapsed < 3600)
     agents[id] = { ...entry.gesture, position, active: entry.active, related: entry.related,
-      isMoving: moving, facing: position.facing || 'down', frame: Math.floor(elapsed / 150) % 4,
+      isMoving: moving, facing: position.facing || 'down', sideFacing, frame: Math.floor(elapsed / 150) % 4,
       walkFrame: Math.floor((progress.locating ? progress.transition_elapsed_ms : elapsed) / 150) % 4 }
   }
   const active = Object.entries(agents).find(([, agent]) => agent.active)

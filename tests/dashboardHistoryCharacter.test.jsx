@@ -2,17 +2,23 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const harness = vi.hoisted(() => ({ state: null }))
+const harness = vi.hoisted(() => ({ state: null, appearance: 'classic' }))
 vi.mock('../src/systems/store.js', async (original) => {
   const real = await original()
   const useOfficeStore = (selector) => selector(harness.state)
   useOfficeStore.getState = () => harness.state
   return { ...real, useOfficeStore }
 })
+vi.mock('../src/components/CharacterBody.jsx', async (original) => ({
+  ...await original(),
+  useOfficeAppearance: () => ({ active: harness.appearance }),
+}))
 import AgentCharacter from '../src/components/AgentCharacter.jsx'
 import BehaviorBubble from '../src/components/BehaviorBubble.jsx'
+import { MANAGER_GATE, MAW_DESK_WORK_SEATS, workSeatFor } from '../src/systems/mawChoreography.js'
 
 beforeEach(() => {
+  harness.appearance = 'classic'
   harness.state = { integration: 'dashboard', mawMeta: { dashboard_history: true }, reducedMotion: false,
     helpers: [], externalStatus: {}, recurringFailureLog: {}, reluctant: {}, effort: 'normal', sceneScale: 1,
     sceneBounds: { minX: 0, minY: 0, w: 800, h: 560 }, dashboardHistory: { state: 'paused' },
@@ -52,5 +58,93 @@ describe('Controlled historical character', () => {
     expect(history).toContain('data-bubble-visible="1"')
     expect(history).toContain('transition:none')
     expect(live).toContain('transition:opacity 0.3s, transform 0.3s')
+  })
+})
+
+describe('MAW workstation seating', () => {
+  const agentId = 'dev~executor'
+  const workSeat = { x: 520, y: 244 }
+
+  beforeEach(() => {
+    const agent = harness.state.agents[agentId]
+    agent.mawMember = true
+    agent.maw = { role: 'executor', workSeat }
+    agent.status = 'working'
+    agent.behavior = 'typing'
+    agent.position = workSeat
+    Object.assign(harness.state.dashboardHistoryPresentation.agents[agentId], {
+      position: workSeat,
+      behavior: 'typing',
+    })
+  })
+
+  it('seats a live member resting at the physical chair bound to its MAW role', () => {
+    harness.state.mawMeta.dashboard_history = false
+    expect(render().includes('data-chair-back="classic"')).toBe(true)
+    harness.state.agents[agentId].inGroupEvent = true
+    expect(render()).not.toContain('data-seated')
+    harness.state.agents[agentId].inGroupEvent = false
+    harness.state.agents[agentId].isMoving = true
+    expect(render()).not.toContain('data-seated')
+  })
+
+  it('uses the replay frame position and movement rather than the store position', () => {
+    const agent = harness.state.agents[agentId]
+    agent.position = { x: 650, y: 300 }
+    agent.isMoving = true
+    const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
+    expect(render().includes('data-chair-back="classic"')).toBe(true)
+
+    presentation.isMoving = true
+    expect(render()).not.toContain('data-seated')
+    presentation.isMoving = false
+    presentation.position = { x: 340, y: 364 } // A real desk assigned to a different member.
+    expect(render()).not.toContain('data-seated')
+  })
+
+  it('keeps a member standing at a chair during a recorded handoff or a nonworking status', () => {
+    const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
+    presentation.behavior = 'chat'
+    expect(render()).not.toContain('data-seated')
+    presentation.behavior = 'typing'
+    for (const status of ['idle', 'done', 'blocked', 'awaiting-approval']) {
+      harness.state.agents[agentId].status = status
+      expect(render()).not.toContain('data-seated')
+    }
+  })
+
+  it('never treats overflow or the gate booth as a physical desk chair', () => {
+    const agent = harness.state.agents[agentId]
+    const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
+    const overflow = workSeatFor('executor', MAW_DESK_WORK_SEATS.length)
+    for (const seat of [overflow, MANAGER_GATE]) {
+      agent.maw.workSeat = seat
+      presentation.position = seat
+      expect(render()).not.toContain('data-seated')
+    }
+  })
+
+  it('waits for a sampled replay frame before changing the pose', () => {
+    harness.state.dashboardHistoryPresentation = null
+    expect(render()).not.toContain('data-seated')
+  })
+
+  it('does not present work seating for an expired live snapshot', () => {
+    harness.state.mawMeta = { dashboard_history: false, quality: 'stale' }
+    expect(render()).not.toContain('data-seated')
+  })
+
+  it('uses the reviewed Pixel back view and replay walk pose for a MAW executor', () => {
+    harness.appearance = 'pixel'
+    const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
+    const seated = render()
+    expect(seated.includes('data-chair-back="pixel"')).toBe(true)
+    expect(seated.includes('dev-back.png')).toBe(true)
+
+    Object.assign(presentation, { isMoving: true, walkFrame: 3, facing: 'up', sideFacing: 'left' })
+    const walking = render()
+    expect(walking.includes('dev-walk-side-3.png')).toBe(true)
+    expect(walking.includes('data-pixel-mirrored="1"')).toBe(true)
+    expect(walking).not.toContain('data-seated')
   })
 })

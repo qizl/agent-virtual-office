@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildHistoryPresentation, HISTORY_MAX_OPENING_MS, HISTORY_MAX_STEP_MS, historyCue, historyStage, prepareHistoryTimeline, sampleHistoryPresentation } from '../src/inference/dashboardHistoryChoreography.js'
 import { historyRosterFor } from '../src/inference/dashboardIntegration.js'
 import { calculateJourney, doorPassageRect, isOnFloor, isOnObstacle } from '../src/systems/movementSystem.js'
+import { WALK_FRAME_INTERVAL } from '../src/systems/constants.js'
 import { MANAGER_GATE, STAGGER_MS } from '../src/systems/mawChoreography.js'
 import { mawHandoffId } from '../src/inference/dashboardSnapshot.js'
 
@@ -489,6 +490,33 @@ describe('Compiled handoff timeline', () => {
 })
 
 describe('Continuous display positions', () => {
+  it('samples all four gait phases from each recorded opening departure', () => {
+    const { plans: [opening] } = prepareHistoryTimeline([step()], agents)
+    const id = 'dev~executor'
+    const start = opening.entries[id].segments[0].start_ms
+    const frames = Array.from({ length: 5 }, (_, index) => {
+      const sample = sampleHistoryPresentation(opening, progress(start + index * WALK_FRAME_INTERVAL)).agents[id]
+      expect(sample.isMoving).toBe(true)
+      return sample.walkFrame
+    })
+    expect(frames).toEqual([0, 1, 2, 3, 0])
+  })
+
+  it('resolves vertical gait facing from the preceding horizontal route without render history', () => {
+    const from = { x: 300, y: 300 }
+    const plan = { compiled: true, duration_ms: 4000, entries: {
+      'dev~executor': { from, gesture: { behavior: 'idle' }, segments: [
+        { path: [from, { x: 240, y: 300 }], start_ms: 0, end_ms: 1000, distance: 60 },
+        { path: [{ x: 240, y: 300 }, { x: 240, y: 240 }], start_ms: 1000, end_ms: 2000, distance: 60 },
+      ] },
+    } }
+    const sample = (time) => sampleHistoryPresentation(plan, progress(time)).agents['dev~executor']
+    const sought = sample(1500)
+    expect(sought).toMatchObject({ position: { x: 240, y: 270 }, isMoving: true, facing: 'up', sideFacing: 'left' })
+    expect(sample(500)).toMatchObject({ facing: 'left', sideFacing: 'left' })
+    expect(sample(1500)).toEqual(sought)
+  })
+
   it('rebuilds identical cross-room plans without borrowing live random jitter', () => {
     const from = { 'dev~executor': { x: 700, y: 300 }, 'rev~reviewer': { x: 710, y: 350 } }
     const record = step('publication')

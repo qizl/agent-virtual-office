@@ -1,8 +1,9 @@
 // Seated-at-desk presentation (owner R1 decision 2026-11-08: option C, back view seated).
 // Presentation only, shared by Classic and Pixel: it never moves an agent, never changes a
 // route/collider, and is derived purely from existing truth (position, motion, event lock,
-// live status). Geometry is in actor-LOCAL units (world / 1.35) relative to the world feet.
+// observed status). Geometry is in actor-LOCAL units (world / 1.35) relative to the world feet.
 import { HOME_POSITIONS } from './movementSystem.js'
+import { isMawDeskSeat } from './mawChoreography.js'
 
 // Roles that own a desk + chair in the main office (gate works at the lobby booth, no chair).
 export const DESK_ROLES = new Set(['pm', 'arch', 'qa', 'res', 'dev', 'ops', 'designer'])
@@ -26,12 +27,14 @@ export function baseRoleOf(id) {
   return typeof id === 'string' && id.includes('~') ? id.split('~').pop() : id
 }
 
-export function isSeatedAtDesk({ id, position, isWalking = false, isMoving = false, inGroupEvent = false, status = 'idle' }) {
-  if (isWalking || isMoving || inGroupEvent) return false
-  if (!WORKING_STATUSES.has(status)) return false
+export function isSeatedAtDesk({
+  id, position, isWalking = false, isMoving = false, inGroupEvent = false,
+  status = 'idle', mawMember = false, workSeat,
+}) {
+  if (!position || isWalking || isMoving || inGroupEvent || !isWorkingStatus(status)) return false
   const role = baseRoleOf(id)
-  if (!DESK_ROLES.has(role)) return false
-  const home = HOME_POSITIONS[id] || HOME_POSITIONS[role]
-  if (!home || !position) return false
-  return Math.abs(position.x - home.x) <= AT_HOME_EPSILON && Math.abs(position.y - home.y) <= AT_HOME_EPSILON
+  if (mawMember ? !isMawDeskSeat(workSeat) : !DESK_ROLES.has(role)) return false
+  const seat = mawMember ? workSeat : HOME_POSITIONS[id] || HOME_POSITIONS[role]
+  if (!seat) return false
+  return Math.abs(position.x - seat.x) <= AT_HOME_EPSILON && Math.abs(position.y - seat.y) <= AT_HOME_EPSILON
 }

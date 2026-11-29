@@ -32,6 +32,8 @@ export default function AgentInspector() {
   useLocale()
   const selectedAgent = useOfficeStore((s) => s.selectedAgent)
   const agent = useOfficeStore((s) => s.selectedAgent ? s.agents[s.selectedAgent] : null)
+  const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history
+    ? s.dashboardHistoryPresentation?.agents?.[s.selectedAgent]?.position : undefined)
   const ext = useOfficeStore((s) => s.selectedAgent ? s.externalStatus[s.selectedAgent] : null)
   // Gate the high-churn subscriptions on selectedAgent. activityLog is reassigned on every
   // behavior/status/event change (many times per minute) and dailyDoneLedger on every
@@ -116,9 +118,8 @@ export default function AgentInspector() {
       : null,
   ].filter(Boolean)
 
-  // While moving, anchor to targetPosition so the panel follows where the agent is heading
-  // rather than staying frozen at the departure point.
-  const pos = (agent.isMoving ? agent.targetPosition : agent.position) || { x: 300, y: 250 }
+  // The replay renderer samples its own pose; the stored agent may still be at its post.
+  const pos = historyPosition ?? (agent.isMoving ? agent.targetPosition : agent.position) ?? { x: 300, y: 250 }
 
   const detailsStartY = task ? 94 : 78
   const activityRows = Math.min(recentActivities.length, 3)

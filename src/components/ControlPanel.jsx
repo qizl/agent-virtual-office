@@ -169,10 +169,10 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
     document.addEventListener('mousedown', onDown)
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown) }
   }, [showSettings])
-  const [showInfo, setShowInfo] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return !safeGet('office-onboarded')
-  })
+  const [infoMode, setInfoMode] = useState(() =>
+    typeof window !== 'undefined' && !safeGet('office-onboarded') ? 'onboarding' : null
+  )
+  const showInfo = infoMode === 'help' || (infoMode === 'onboarding' && !isDashboard)
   // Notification permission state (#8). Init from current state; refresh after request.
   const [notifyState, setNotifyState] = useState(() => getNotificationState())
   const handleRequestNotify = async () => {
@@ -207,7 +207,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
   })()
 
   const dismissInfo = () => {
-    setShowInfo(false)
+    setInfoMode(null)
     safeSet('office-onboarded', '1')
   }
 
@@ -283,38 +283,43 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
         </div>
       )}
       {/* Onboarding popover */}
-      {showInfo && !isDashboard && (
-        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-3 text-xs z-50">
-          <p className="text-gray-700 dark:text-gray-200 mb-2">
-            {t('onboarding.description')}
-          </p>
-          <div className="text-gray-400 dark:text-gray-500 space-y-0.5 mb-2">
-            <div>{t('onboarding.shortcutPause')}</div>
-            <div>{t('onboarding.shortcutLang')}</div>
-            <div>{t('onboarding.shortcutClick')}</div>
-          </div>
-          {/* AVO-127 + AVO-129: today's metrics + token usage live here on-demand,
-              demoted from the persistent bar to keep the office calm. */}
-          <div className="border-t border-gray-100 dark:border-gray-700 pt-2 mb-2 text-gray-500 dark:text-gray-400 space-y-0.5 font-mono text-[11px]">
-            <div title={t('ui.todayMetricsTooltip', 'Today: {0} done, {1} blocked').replace('{0}', String(totalDoneToday)).replace('{1}', String(totalBlockedToday))}>
-              <span aria-hidden="true">✓ {totalDoneToday} · ✗ {totalBlockedToday}</span>
-              <span className="sr-only">{t('ui.todayMetricsA11y', '{0} completed, {1} blocked today').replace('{0}', String(totalDoneToday)).replace('{1}', String(totalBlockedToday))}</span>
-            </div>
-            {tokens && (
-              <div title={t('ui.tokensTooltip', 'Context: {0} tokens · last output {1}{2}').replace('{0}', tokens.ctx.toLocaleString()).replace('{1}', tokens.out.toLocaleString()).replace('{2}', tokens.model ? ' · ' + tokens.model : '')}>
-                <span aria-hidden="true">🪙 {formatTokens(tokens.ctx)}</span>
-                <span className="sr-only">{t('ui.tokensA11y', '{0} context tokens, {1} output tokens').replace('{0}', String(tokens.ctx)).replace('{1}', String(tokens.out))}</span>
-              </div>
+      {showInfo && (
+        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-xs z-50"
+          style={{ maxWidth: 'calc(100% - 1rem)' }}>
+          <div className="p-3" style={SETTINGS_POPOVER_STYLE}>
+            {!isDashboard && (
+              <p className="text-gray-700 dark:text-gray-200 mb-2">
+                {t('onboarding.description')}
+              </p>
             )}
-            {/* AVO-130: platform label demoted from the persistent bar to here. */}
-            <div>🖥 {t('ui.platforms.' + platform, platform)}</div>
+            <div className="text-gray-400 dark:text-gray-500 space-y-0.5 mb-2">
+              <div>{t('onboarding.shortcutPause')}</div>
+              <div>{t('onboarding.shortcutLang')}</div>
+              <div>{t('onboarding.shortcutClick')}</div>
+            </div>
+            {/* AVO-127 + AVO-129: today's metrics + token usage live here on-demand,
+                demoted from the persistent bar to keep the office calm. */}
+            {!isDashboard && <div className="border-t border-gray-100 dark:border-gray-700 pt-2 mb-2 text-gray-500 dark:text-gray-400 space-y-0.5 font-mono text-[11px]">
+              <div title={t('ui.todayMetricsTooltip', 'Today: {0} done, {1} blocked').replace('{0}', String(totalDoneToday)).replace('{1}', String(totalBlockedToday))}>
+                <span aria-hidden="true">✓ {totalDoneToday} · ✗ {totalBlockedToday}</span>
+                <span className="sr-only">{t('ui.todayMetricsA11y', '{0} completed, {1} blocked today').replace('{0}', String(totalDoneToday)).replace('{1}', String(totalBlockedToday))}</span>
+              </div>
+              {tokens && (
+                <div title={t('ui.tokensTooltip', 'Context: {0} tokens · last output {1}{2}').replace('{0}', tokens.ctx.toLocaleString()).replace('{1}', tokens.out.toLocaleString()).replace('{2}', tokens.model ? ' · ' + tokens.model : '')}>
+                  <span aria-hidden="true">🪙 {formatTokens(tokens.ctx)}</span>
+                  <span className="sr-only">{t('ui.tokensA11y', '{0} context tokens, {1} output tokens').replace('{0}', String(tokens.ctx)).replace('{1}', String(tokens.out))}</span>
+                </div>
+              )}
+              {/* AVO-130: platform label demoted from the persistent bar to here. */}
+              <div>🖥 {t('ui.platforms.' + platform, platform)}</div>
+            </div>}
+            <button
+              onClick={dismissInfo}
+              className="w-full px-2 py-1 rounded bg-blue-500 text-white hover:bg-blue-600 transition-colors text-[11px] font-medium"
+            >
+              {t('onboarding.gotIt')}
+            </button>
           </div>
-          <button
-            onClick={dismissInfo}
-            className="w-full px-2 py-1 rounded bg-blue-500 text-white hover:bg-blue-600 transition-colors text-[11px] font-medium"
-          >
-            {t('onboarding.gotIt')}
-          </button>
           {/* Triangle pointer */}
           <div className="absolute top-full left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[6px] border-l-transparent border-r-transparent border-t-white dark:border-t-gray-800" />
         </div>
@@ -323,7 +328,8 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
       {/* #39 consolidation: ⚙ settings popover — cosmetic toggles + notifications + dev test, grouped
           off the bar. Esc / click-outside close (see effect). */}
       {showSettings && (
-        <div ref={settingsRef} className="absolute bottom-full right-2 mb-2 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-xs z-[60]">
+        <div ref={settingsRef} className="absolute bottom-full right-2 mb-2 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-xs z-[60]"
+          style={{ maxWidth: 'calc(100% - 1rem)' }}>
         {/* AVO-209: the scroll box is an inner element so the triangle pointer (outside its box) is not clipped.
             settingsRef sits on this outer wrapper so a mousedown on the pointer still counts as inside. */}
         <div
@@ -356,7 +362,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
             <span aria-hidden="true">▶</span>
           </button>}
           {/* Help & shortcuts — opens the info popover (which carries metrics + platform). */}
-          <button onClick={() => { setShowInfo(true); setShowSettings(false) }}
+          <button onClick={() => { setInfoMode('help'); setShowSettings(false) }}
             className="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700/60 text-gray-700 dark:text-gray-200"
             title={t('aria.info', 'Info')}>
             <span>{t('settings.help', 'Help & shortcuts')}</span>

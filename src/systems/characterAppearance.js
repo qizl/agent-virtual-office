@@ -104,8 +104,11 @@ export const PIXEL_V1_PACK = Object.freeze({
         'walk-side-3': { file: 'designer-walk-side-3.png', pivot: { x: 32, y: 57 }, sha256: 'cd6438ff17f17e799dfadf984c31bf4c18224e6aa05a8f5c4f19af9135c1ab13' },
       } },
   }),
-  // Lightweight-mode roles reuse the identity the classic palette already maps them to.
-  aliases: Object.freeze({ planner: 'pm', worker: 'dev', checker: 'qa' }),
+  // Lightweight and MAW roles reuse reviewed bodies while retaining their own labels and status.
+  aliases: Object.freeze({
+    planner: 'pm', worker: 'dev', checker: 'qa',
+    manager: 'gate', 'decision-maker': 'arch', executor: 'dev', reviewer: 'qa',
+  }),
   // Mirrors classic's `CHAR_STYLES[...] || CHAR_STYLES.pm` fallback.
   fallbackRole: 'pm',
 })
