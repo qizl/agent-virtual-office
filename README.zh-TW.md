@@ -6,17 +6,15 @@
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
 [![React 19](https://img.shields.io/badge/react-19-61dafb.svg)](https://react.dev)
 
-**一個讓你的 coding agent 活過來的迷你像素辦公室。**
+**你的 coding agents 有間小辦公室了。**
 
-![Agent Virtual Office — 像素風虛擬辦公室,即時視覺化 AI coding agent(Claude Code、Codex、Gemini CLI)的工作、卡關與出貨狀態](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/screenshot-zh-TW.png)
+忙自己的事時，也能順手看看大家的動靜。
 
-<sub><i>整間辦公室，session 進行中 —— 有人埋頭、有人卡關、有人剛出貨。全是即時的。</i></sub>
+![像素畫風的辦公室，有些角色坐在桌前工作，其他人站在一旁](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/pixel/office-pixel-zh-TW.jpg)
 
-當 Claude Code 在你的 codebase 裡埋頭苦幹，一個像素版的它正坐在桌前做一樣的事 —— 打字、卡關、氣呼呼地跑去跟
-QA 吵那到底算不算 bug。把它接上你的 Claude Code / Codex / CI session，你的 agent 就真的來上班了 —— `working`、
-`blocked`、出貨、鬥嘴，即時上演。它不是儀表板，對工作毫無幫助，但你就是會一整天開著它。
+<sub><i>像素畫風實拍，畫面為示範狀態。</i></sub>
 
-[快速開始](#快速開始) · [他們在幹嘛](#他們在幹嘛) · [常見問答](#常見問答) · [English](README.md)
+[**啟動辦公室**](#快速開始) · [他們在幹嘛](#他們在幹嘛) · [常見問答](#常見問答) · [English](README.md)
 
 </div>
 
@@ -24,68 +22,46 @@ QA 吵那到底算不算 bug。把它接上你的 Claude Code / Codex / CI sessi
 
 ## ✨ 隨手看看
 
-<table>
-<tr>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/office-hero.png" alt="辦公室進行中：小人在座位上工作、有人卡關、對話泡泡、寵物在休息區晃" /><br>
-<sub><b>辦公室本人。</b>每個小人都是你 session 裡真實的 agent。</sub>
-</td>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/office-poke.gif" alt="動畫：戳一下小人，他會晃一下並冒出目前狀態的對話泡泡" /><br>
-<sub><b>戳一下小人</b>，他會晃一下並冒出目前狀態。位置和狀態都不會被改動。</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/share-card.png" alt="總結當天辦公室活動的溫馨像素風明信片" height="300" /><br>
-<sub><b>下班明信片。</b>一鍵把這一天匯出成 PNG。今天很安靜，它就說今天很安靜。</sub>
-</td>
-<td width="50%" align="center">
-<img src="https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/office-zh.png" alt="以繁體中文呈現的辦公室，標籤與對話泡泡都在地化" /><br>
-<sub><b>內建繁體中文。</b>標籤、泡泡、名字全部在地化。</sub>
-</td>
-</tr>
-</table>
+在畫面底部，從預設的**經典**切到手繪感的**像素**。瀏覽器會記住畫風，大家照常上班。
+
+| 換個畫風 | 戳一下看看 |
+| :---: | :---: |
+| ![經典與像素畫風交替，角色留在原位](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/pixel/appearance-switch.gif) | ![角色被戳一下會晃動，並顯示目前狀態](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/office-poke.gif) |
+| **捏捏紙星星** | **寄張辦公室明信片** |
+| ![長按紙星星，再看它彈回來](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/marketing/paper-star.gif) | ![打開明信片、選小貓貼紙，再關閉預覽](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/marketing/postcard.gif) |
+| **在忙？就會坐下** | **也有英文介面** |
+| ![特寫：PM 面向你打字，建築師坐在椅背後面工作](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/pixel/desk-closeup.jpg) | ![經典畫風的夜晚辦公室，英文介面](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/screenshot.jpg) |
+
+[兩種畫風並排看](https://raw.githubusercontent.com/KbWen/agent-virtual-office/main/docs/assets/pixel/classic-vs-pixel.jpg) · [宣傳圖與 GIF 素材](docs/assets/marketing/README.md)
 
 ## 他們在幹嘛？
 
-| 小人 | 個性 | 通常會看到他… |
-|------|------|-----------------|
-| **PM** | 開會是一種愛的語言 | 把根本不用調的甘特圖再調一次 |
-| **建築師** | 貝雷帽。意見很多。 | 講到一半突然衝去白板大喊「有了！」 |
-| **開發者** | 雙馬尾、咖啡續命 | 桌上五個空杯，正在沖第六杯 |
-| **QA** | 什麼都不信、放大鏡隨身 | 跟 Dev 說這 bug 是真的。它就是真的。 |
-| **DevOps** | 安全帽一戴、天不怕地不怕 | 深吸一口氣，然後按下那顆大紅按鈕 |
-| **研究員** | 住在書堆後面 | 一直疊書，疊到某個瞬間突然懂了 |
-| **門神** | 你 pipeline 的保鑣 | 盾牌一舉：「前置條件不夠。」重來。 |
-| **設計師** | 粉紅頭髮、對 padding 很有意見 | 把一個色票往左移 2px，這是第三次了 |
+| 角色 | 小小個性 |
+|------|----------|
+| **PM** | 把根本不用調的甘特圖再調一次 |
+| **建築師** | 貝雷帽，意見很多，講到一半就衝去白板 |
+| **開發者** | 雙馬尾，五個空杯，正在沖第六杯咖啡 |
+| **QA** | 放大鏡一拿：這個 bug 千真萬確 |
+| **DevOps** | 戴好安全帽，深呼吸，再按下大紅按鈕 |
+| **研究員** | 躲在書堆後面，再添一本書 |
+| **門神** | 盾牌一舉：「前置條件不夠。」重來。 |
+| **設計師** | 對 padding 很有意見，色票再往左兩格 |
 
 ## 辦公室日常
 
-開著放著，事情就自己發生了。有些事件由你 session 的**真實訊號**觸發 —— 真的部署成功才放煙火、卡關連續發生才開吵；
-社交橋段則照計時器出現，而且 live session 忙碌時會自動降頻，不會蓋過真實工作：
+狀態環跟著工具回報更新。兩種畫風裡，在桌前工作的人都會面向螢幕坐下。切成像素，還能看到忙著打字的 PM 和拿起放大鏡的 QA。
 
-- **茶歇時間** — 幾個人溜去咖啡機旁，聊其他人的八卦
-- **站立會議** — PM 把所有人趕到白板前。沒人逃得掉。
-- **外送到了** — 有人舉著紙袋進來。生產力結束。
-- **Review 開吵** — Dev：「沒 bug。」QA：「你看這裡。」Dev：「…好啦。」
-- **部署成功** — Ops 一巴掌拍下按鈕，全場炸開
-- **靈感時刻** — 建築師定格三秒，然後衝去白板
+空檔有人喝咖啡、聊兩句，偶爾在白板前集合。即使在 IDE 側欄，也能按 **☰** 查看名冊和最近活動。
 
-…還有稀有的：有人帶狗來上班、冷氣掛了全場搧風、老闆來巡視、全辦公室*瞬間看起來超忙*。
+## 場景互動
 
-辦公室會填滿你停靠的任何寬度 —— IDE 側欄、半螢幕、全視窗，左右不留死白。按 **☰** 切換直式名冊：誰在工作、誰卡關，
-還有一條「剛剛發生了什麼」的即時動態。
+- **角色** — 點一下看動作，按 `Space` 再戳一次，也能用右鍵直接戳。
+- **紙星星** — 捏住休息區桌上的紙星星，放開看它彈回來。
+- **明信片** — 從佈告欄拿下來，可以加張貼紙再下載 PNG。
 
-## 為什麼它很療癒
+摸摸小夥伴、盆栽互動與閒置揮手都是選用功能，預設關閉，可在設定中開啟。
 
-- **純 SVG 像素藝術** — 8 個手繪角色。不用 canvas、不吃 GPU、bundle 不肥。
-- **角色感知動畫** — 同一工具、不同角色、不同場景：`qa + Bash` → 放大鏡、`ops + Bash` → 部署按鈕、`designer + Edit` → 白板。
-- **誠實、由訊號驅動的生命力** — 事件由你的*真實* session 觸發，角色的真實狀態永遠不造假。
-- **每個角色有自己的口吻** — 對話氣泡只放聲音（懷疑的 QA、俐落的 PM、埋頭的研究員各有腔調），狀態一律走顏色環 + 工作符號。有個性，但不假造它們其實沒有的對話或交情。
-- **以「安靜」為設計** — 情緒驅動天氣、閒置推論（`working+45s` → thinking）、減少動態 + a11y，以及永不卡死的行為看門狗。
-
-→ 完整內部機制（分類器層級、移動、行為引擎、天氣、推論）在 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+[辦公室怎麼運作](docs/ARCHITECTURE.md)
 
 ---
 
@@ -93,13 +69,16 @@ QA 吵那到底算不算 bug。把它接上你的 Claude Code / Codex / CI sessi
 
 ```bash
 # 直接從公開的 GitHub repo 跑 —— 不用 clone、不用安裝：
-npx github:KbWen/agent-virtual-office
+npx github:KbWen/agent-virtual-office --no-host
 
 # 用 Claude Code？一行指令接好自動狀態：
 npx github:KbWen/agent-virtual-office setup
 ```
 
-打開它彈出的瀏覽器分頁，你的小人們已經在位子上了。就這樣 —— 不需要後端、不需要資料庫、不需要 WebSocket。
+本專案由此 GitHub repository 發行。同名的 npm registry 套件屬於另一個 repository
+（`shahwaiz90/virtual-office`）；使用上方 GitHub 指令執行 Agent Virtual Office。
+
+打開它彈出的瀏覽器分頁即可。辦公室已準備好接收真實來源；連線來源回報狀態後才會顯示即時工作。場景動畫只是裝飾，不代表 agent 正在工作。沒有託管後端、資料庫或 WebSocket。
 
 <details>
 <summary>想用 clone，或需要更多選項？</summary>
@@ -113,8 +92,7 @@ npm run dev
 
 CLI 旗標：`--port=PORT` · `--lang=en|zh-TW` · `--no-open` · `--no-host`（只綁 localhost；dev 伺服器預設會綁定所有網路介面）。
 
-> dev 伺服器沒有任何驗證，且預設對 LAN 開放。要只在本機請用 `--no-host`，或改用 production `serve` 模式搭配
-> `OFFICE_API_TOKEN` 做有保護的部署。
+> GitHub dev 啟動器沒有驗證且預設對 LAN 開放；要只在本機請用 `--no-host`。直接執行 `npm run dev` 則使用 Vite 的 localhost 預設，除非加上 `--host`。production `serve` 預設只綁 localhost，`--host` 才會開放 LAN。`OFFICE_API_TOKEN` 只保護 API 寫入，不保護狀態讀取或 SSE。若狀態需要保持私密，請勿對不可信網路開放 `--host`。
 
 **架給團隊用**（production build、Docker、Nginx、PM2、TLS）→ **[docs/deployment/DEPLOYMENT.md](docs/deployment/DEPLOYMENT.md)**。
 
@@ -134,29 +112,46 @@ curl -X POST http://localhost:5174/api/status \
 curl -X POST http://localhost:5174/api/event -d '{"event":"deploy-success"}'
 ```
 
-- **Claude Code** → `npx agent-virtual-office setup`，之後每個工具呼叫都會自己路由。搞定。
-- **Codex CLI / Codex App / Gemini CLI / GitHub Actions / 任何 CI** → 見 **[整合指南](docs/INTEGRATIONS.md)**。
+- **Claude Code** → `npx github:KbWen/agent-virtual-office setup` 註冊支援的 lifecycle hooks；狀態依 hook 實際觀察到的 callback 更新，未支援或缺少的事件仍有缺口。
+- **選擇性的 Codex 桌面版 hooks** → 在每個目標專案根目錄執行 `npx github:KbWen/agent-virtual-office setup --platform codex`。若出現 **Review hook**，展開六個項目，確認都指向這個專案的 adapter，再選 **Allow selected items**。安裝會保留 `notify` 與 trust records；定義變更後可能需要重新核准。選 **Not now** 會讓 Codex 自動觀察保持停用。手動替代方式：[bridge、Status API 或 status helper](docs/INTEGRATIONS.md#native-codex-lifecycle-hooks)。
+- **Codex CLI** → 使用相同的專案本機安裝方式，並以 `/hooks` 檢查與核准。
+- **Codex App bridge / Gemini CLI / GitHub Actions / 任何 CI** → 見 **[整合指南](docs/INTEGRATIONS.md)**。
+
+手動狀態回報反映呼叫者提供的內容；檔案監看只反映觀察到的檔案變化，兩者都不能證明 Codex 執行過工具。核准原生 hook 代表允許本機 adapter 程式碼執行，請先檢查 adapter 與 helper；定義的 hash 不會驗證參照腳本的內容。Codex 原生 adapter 不保留原始 prompt、參數或輸出，但會把狀態中繼資料寫入本機檔案並由辦公室 API 提供；GitHub dev 啟動器預設對 LAN 開放，`npm run dev` 預設 localhost；production `serve` 預設只綁 localhost。`OFFICE_API_TOKEN` 只保護寫入，不保護狀態讀取或 SSE。Claude 另有可選的原始事件擷取模式，可能包含 prompt 與工具內容，預設關閉；平常請勿建立擷取標記，也不要分享未清理的擷取檔。見[擷取模式](#選擇性開啟的事件擷取模式-avo-153)與[整合指南](docs/INTEGRATIONS.md#native-codex-lifecycle-hooks)。
+
+**升級至 v1.6.14？** 請重新執行 `npx github:KbWen/agent-virtual-office setup` 更新 Claude hook；在每個 Codex 目標專案根目錄重新執行 `npx github:KbWen/agent-virtual-office setup --platform codex`。若桌面版出現 **Review hook**，請檢查六個預期定義，並透過正常審查流程核准；不會繞過 trust controls。
+
+### Codex 原生 hooks 能顯示什麼
+
+六個核准的 callback 回報 prompt 送出、工具開始／回呼完成、等待核准、回合停止與 session 結束。`PostToolUse` 只代表 callback 完成，不代表任務成功；`Stop` 會把觀察中的 agent 設為 idle，不代表 done。子代理事件不會成為獨立角色；thinking 標籤是依經過時間推估，不是直接觀察。若有送達 `Interrupt` payload，adapter 會設為 idle，但此安裝不會註冊 Interrupt；沒有 callback 的取消／中斷仍無法觀察。Claude 的獨立事件範圍列於下方。
 
 ### `setup` 會註冊的 hook 事件
 
 | 事件 | 需要的能力 | 會看到什麼 |
 |---|---|---|
-| `PreToolUse` / `PostToolUse` | 核心 hooks | 每個工具呼叫的 working／done／blocked 狀態 |
+| `PreToolUse` / `PostToolUse` / `PostToolUseFailure` | 核心 hooks | 工具工作、回呼完成與明確回報的工具失敗 |
 | `SubagentStart` / `SubagentStop` | 核心 hooks | 子代理的工作流橫幅 |
-| `UserPromptSubmit` | 核心 hooks | PM 進入 planning 模式 |
-| `Stop` | 核心 hooks | 一輪結束後的 idle 狀態 |
-| `PermissionDenied` *(AVO-148)* | Hooks v1.x+ | 權限系統擋下工具呼叫時，把該負責的 agent 標成 `blocked`，原因 `permission-denied`。你的 Claude Code 版本若不發這個事件也無妨 —— handler 單純不會被呼叫。 |
-| `StopFailure` *(AVO-148)* | Hooks v1.x+ | 一輪以 Claude API 錯誤收尾時，把當下所有 working 的 session agent 標成 `blocked`，原因 `api-rate-limit` 或 `api-auth-failed`（讀 `matcher` enum 欄位，完全不做文字解析）。沒有這個事件也無妨。 |
+| `UserPromptSubmit` | 核心 hooks | PM 顯示工作中；thinking 標籤是依經過時間推估，不是直接觀察 |
+| `PermissionRequest` | 核心 hooks | 可可靠歸屬工具的等待核准狀態；不會替使用者做決定 |
+| `PermissionDenied` | Auto mode | Claude 回報 auto-mode 拒絕時顯示 blocked |
+| `Stop` / `StopFailure` | 核心 hooks / Claude API 錯誤 | 回合結束或受支援的 API rate-limit／authentication failure；Stop 不代表任務成功 |
+| `SessionEnd` | 核心 hooks | 清除 session 狀態，不計為完成 |
+
+通知、一般 idle／compaction、格式錯誤或未知事件都不會建立狀態。沒有可靠 lifecycle callback 的中斷／取消路徑仍無法觀察。完整範圍與 Codex 原生安裝方式見[整合指南](docs/INTEGRATIONS.md)。
+Planning 狀態來自帶有 `permission_mode: "plan"` 的工具事件，而非 `UserPromptSubmit` 本身。
+Thinking 標籤是依時間推估，不是 hook 直接回報。
+
+Claude 可透過 `SubagentStart`／`SubagentStop` 顯示工作流 huddle，但相同 branch 與工作目錄中的 Claude sessions 不會完整地各自呈現：最新驗證的 session 會接手該區，並清除前一個 owner 的 helpers 與過期角色。Codex 原生 hooks 則以每個雜湊 session 檔案顯示一個 root thread 代表，不會建立子代理角色或 helper huddles。不同來源會使用各自的檔案並合併到辦公室；每個作用中的 session 只顯示一個代表。
 
 ### 選擇性開啟的事件擷取模式 *(AVO-153)*
 
-hook 可以把原始事件錄下來，用於產生 fixture 與驗證 schema：
+此 Claude 除錯功能**預設關閉**。建立標記後會把原始 hook 輸入寫入本機 JSONL，內容可能包含 prompt、命令與輸出。一般使用時請勿建立標記，也不要分享未清理的擷取檔：
 
 1. **開啟**：`touch ~/.claude/office-hook-capture`（Linux／macOS）或 `New-Item ~/.claude/office-hook-capture`（PowerShell）
 2. **照常使用 Claude Code** —— 每次工具呼叫都會往 `~/.claude/office-hook-capture.jsonl` 追加一行 JSON
 3. **清理**：`node scripts/sanitize-hook-capture.mjs` → 產出 `tests/fixtures/hook-events/*.json`
 4. **檢查**：commit 前確認 fixture 裡沒有殘留的敏感字串
-5. **關閉**：刪掉那個標記檔；原始擷取留在 `~/.claude`（永遠不會被 commit）
+5. **關閉**：刪掉標記檔；原始擷取仍留在 `~/.claude`。分享或 commit 前請先檢查並清理內容。
 
 擷取路徑整段包在 `try/catch` 裡 —— 開或關都不會影響 hook 的正常行為。
 
@@ -225,13 +220,13 @@ window.__office_config__ = {
 <summary><b>常見問題</b></summary>
 
 **辦公室一片空白 — 沒有小人**
-1. 沒裝 hook？跑 `npx agent-virtual-office setup`。
+1. 沒裝 hook？跑 `npx github:KbWen/agent-virtual-office setup`。
 2. 目錄不對？辦公室只顯示「啟動它的那個目錄」的 session —— 請在專案根目錄執行，或用
    `OFFICE_PROJECT_ROOT=/path/to/project` 指到別處。
 3. 狀態過期？閒置 5 分鐘後狀態會過期 —— 開一個新 session。
 4. 沒在用 Claude Code？用 `curl` 推狀態（見[接上你的 Agent](#接上你的-agent)）。
 
-**埠 5174 被佔用** → `npx agent-virtual-office --port=5175`
+**埠 5174 被佔用** → `npx github:KbWen/agent-virtual-office --port=5175`
 
 **瀏覽器沒自動打開**（headless Linux / WSL / 遠端）→ 手動打開 `http://localhost:5174`。
 
@@ -256,8 +251,7 @@ window.__office_config__ = {
 
 ### 怎麼把 Claude Code 的活動視覺化?
 
-跑一次 `npx github:KbWen/agent-virtual-office setup`。它會註冊 Claude Code hooks,之後每個工具呼叫、
-subagent、回合都會自動更新辦公室 —— 不用手動接線、不用 API key。
+執行 `npx github:KbWen/agent-virtual-office setup` 以註冊 Claude Code 支援的 lifecycle hooks。辦公室會依 hook 實際觀察到的 callback 更新；未支援或缺少的 callback 仍有觀察缺口，並非每個工具或狀態都會被捕捉。見本頁上方的事件涵蓋表。
 
 ### 支援 Codex、Gemini CLI 或 CI 嗎?
 
@@ -271,8 +265,7 @@ subagent、回合都會自動更新辦公室 —— 不用手動接線、不用 
 
 ### 它會把我的程式碼或資料傳出去嗎?
 
-不會。沒有後端、沒有資料庫、沒有遙測、沒有外部服務。狀態更新只在你自己的機器上以 HTTP 傳遞 ——
-預設 localhost,LAN 曝露可用 `--no-host` 關閉。
+沒有託管後端、資料庫、遙測或外部服務。Codex 原生 adapter 會把整理過的狀態中繼資料寫入本機檔案，不保留原始 prompt、參數或輸出；辦公室會透過 HTTP API 提供這些資料。網路可達性取決於伺服器綁定位址：GitHub dev 啟動器預設對 LAN 開放，可用 `--no-host` 限定本機；直接 `npm run dev` 預設 localhost；production `serve` 預設只綁 localhost，`--host` 才會開放 LAN。`OFFICE_API_TOKEN` 只保護寫入，不保護狀態讀取或 SSE。核准 hook 會執行本機程式碼，是一項信任決定；允許前請檢查 adapter/helper 與有變更的定義。Claude 另有可選的原始事件擷取模式，可能包含 prompt 與工具內容，預設關閉；平常請勿開啟，也不要分享未清理的擷取檔，詳見[擷取模式](#選擇性開啟的事件擷取模式-avo-153)。
 
 ### 需要安裝什麼嗎?
 

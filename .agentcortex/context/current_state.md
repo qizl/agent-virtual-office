@@ -12,9 +12,9 @@
   - Task Isolation: `.agentcortex/context/work/<worklog-key>.md`
   - Active Work Log Path: derive <worklog-key> from the raw branch name using filesystem-safe normalization before any gate checks.
   - Workflows & Policies: `.agent/workflows/*.md`, `.agent/rules/*.md`
-- **Last Updated**: 2026-10-21T04:43:20.633993Z
-- **Last Verified**: 2026-10-11
-- **Update Sequence**: 154
+- **Last Updated**: 2026-11-22T12:35:51Z
+- **Last Verified**: 2026-11-15
+- **Update Sequence**: 167
 - **ADR Index**:
   - docs/adr/ADR-001-vnext-self-managed-architecture.md — vNext self-managed AI architecture
   - docs/adr/ADR-002-multi-worktree-session-design.md — multi-worktree session isolation design
@@ -61,6 +61,10 @@
     - **Session closure** — final retro at `docs/reviews/2026-05-29-session-retro.md` (snapshot, not authoritative). 27 commits ahead of `origin/main`, 0 behind. `main` branch is the canonical state; `_product-backlog.md` lean (14 items: AVO-101..AVO-115 minus done + #20 deferred); `_shipped-log.md` holds 73 prior shipped rows; vitest 960/960; build 887ms clean. All work-log archives in place + INDEX.jsonl up to date. Push to origin pending human confirmation.
   - **Branch status**: All feature branches closed/merged. main is HEAD.
 - **Spec Index**:
+  - [ui-rendering] docs/specs/avo-207-pixel-walk-cycles.md [Shipped] [Updated: 2026-11-14] *(AVO-207 increments 1-2; increment 2: all eight roles walk -- Arch/Dev single-frame cycles (+ near/far tone fixes), PM/QA/Ops/Designer/Gate from 2x2 walk sheets uniformly scaled to master height; vertical walking reuses the side cycle; halo rule. Increment 1: Pixel walk cycle for Res (right frames, mirrored left, front master for up/down + reduced motion) and the raw-frame derivation recipe scripts/pixel_walk_derive.py; other roles join as data after review)*
+  - [ui-rendering] docs/specs/phased-pixel-character-refresh.md [Shipped] [Updated: 2026-11-09] *(AVO-160 [chair back 2026-11-09]: optional Classic/Pixel appearance — 8 masters, atomic preload, seated back view while working, honesty-gated signature poses, visitor routes on shared navigation; gait frames continue in AVO-207)*
+  - [hook-integration] docs/specs/signal-lifecycle-compatibility.md [Shipped] [Updated: 2026-10-30] *(Claude/native Codex lifecycle parity, truthful source/subagent retirement, safe installation and privacy; v1.6.14)*
+  - [ui-rendering] docs/specs/cozy-interactions.md [Shipped] [Updated: 2026-10-24] *(AVO-206: scene gestures, duration star, decorated postcard and CSP-safe preview/Blob export; owner-authorized agent validation; code 5a08b58)*
   - [office-runtime] docs/specs/avo-199-all-quiet-calm-state.md [Shipped] [Updated: 2026-10-21] *(AVO-199: honest observed-idle calm; visual acceptance and automatic gates passed; enabled)*
   - [hook-integration] docs/specs/antigravity-gemini-hook-integration.md [Shipped] [Updated: 2026-10-20] *(AVO-198: passive Antigravity observer and separate Gemini CLI hooks; owner-approved live-validation limits documented)*
   - [maintenance] docs/specs/engineering-audit-remediation.md [Shipped]  *(2026-09-24 audit remediation: dev server monotonic clock parity F-01, bridge UI planning/awaiting-approval toggles F-05; 2026-09-26 server-hardening wave: malformed-request crash guard, SSE heartbeat/client cap, Host-header DNS-rebinding allowlist, vitest CVE bump; 2026-09-26 dev-server-parity wave: file-watcher fallback root-scoping + `.claude`-segment fix, STALE_MS-based overwrite window, add/unlink SSE watch, dev CORS parity, LAN/no-token warning parity; 2026-09-27 follow-ups: `OFFICE_ALLOWED_HOSTS` also governs the dev server via shared `src/utils/hostAllowlist.mjs`, render-smoke exit-race teardown)*
@@ -74,23 +78,17 @@
   - [ui-rendering] docs/specs/poke-acknowledge.md [Shipped]  *(AVO-158 — Poke / acknowledge micro-interaction (Model A, layered on existing click); honest in-place bob + real-status quip; ZERO position/status write; replaces rejected AVO-142 per ADR-005)*
   - [office-runtime] docs/specs/blocked-reason-tags.md [Shipped]  *(AVO-110 / #29 — honest-narrow blocked-reason badge; reasonCode contract)*
   - [office-runtime] docs/specs/recurring-failure-detection.md [Shipped]  *(AVO-117 — recurring blocked-reason detection; downstream of AVO-110)*
-  - [multi-agent] docs/specs/pair-programming-huddle.md [Shipped]  *(AVO-106 — co-editing pair OVERLAY (desk-to-desk link); per-agent activeFile, edit-only; redesigned from a huddle per expert panel)*
-  - [ci-infra] docs/specs/ci-render-smoke.md [Shipped]  *(AVO-145 / hardening-wave H1 — blocking render-smoke gate; AC-6 test-the-test proven)*
   - [data-path] docs/specs/status-field-schema-unification.md [Shipped] [Updated: 2026-06-14 — #122 runtime mirror eliminated → statusContract.mjs single source]  *(AVO-146 / hardening-wave H2 — AGENT_CARRY_FIELDS canonical schema; 9-site map; drift-guarded)*
   - [hook-io] docs/specs/hook-status-write-lock.md [Shipped]  *(#20 / hardening-wave H3 — bounded-wait RMW lock; multi-process proof)*
   - [office-runtime] docs/specs/structured-error-reasons.md [Shipped]  *(AVO-148 / hardening-wave H5 — event-driven permission-denied / api-rate-limit / api-auth-failed)*
   - [ci-infra] docs/specs/npm-pack-install-smoke.md [Shipped]  *(AVO-151 / stability-wave W3 — pack→install→setup/hook/boot smoke gate)*
   - [ci-infra] docs/specs/transport-spine-e2e.md [Shipped]  *(AVO-150 / stability-wave W2 — 19-case real-server API e2e; HOME-override isolation)*
-  - [hook-io] docs/specs/hook-runtime-contract.md [Shipped]  *(AVO-153 / stability-wave W4 — live-captured fixtures + 143 contract tests; found the tool_response/tool_result divergence → AVO-154)*
   - [game-feel] docs/specs/cozy-micro-interactions.md [Shipped]  *(AVO-125 / chill-fun wave — night desk-lamp halos beneath the status layer; status-tinted monitor glow DROPPED on honesty (desk-fixed glow vs walking agents))*
   - [game-feel] docs/specs/ambient-soundscape.md [Shipped]  *(AVO-122 / chill-fun wave — off-by-default 0-KB procedural Web Audio; clatter∝teamPulse (silent@0) + double-gated rain; coffee gurgle DROPPED on honesty (tea-break is a clock event))*
   - [ui-rendering] docs/specs/dialogue-interaction-layer.md [Shipped]  *(dialogue layer — ADR-007 channel separation + open-ended content + honesty gate; S1/S1b reduction commits, S2–5 killable hypotheses; red-team + expert/PM hardened; Wave B shipped 2026-10-01)*
   - [ui-rendering] docs/specs/character-roster-lore.md [Shipped]  *(character roster lore & interconnected storylines + automated visual preview asset)*
   - [ui-rendering] docs/specs/calm-stationery-palette.md [Shipped]  *(warm-oak floor/walls + paper inspector with role-tint header, owner-chosen from rendered candidates; all shell/sign/card colours are tokens in `src/systems/officePalette.js` with enforced legibility rules R1–R5)*
   - [ui-rendering] docs/specs/review-2026-09-19-remediation.md [Shipped]  *(2026-09-19 external review, wave 1 — REV-01/02/03/08/09: panel-mode overlays clamp to the live viewBox; no speech is moved into view for an off-crop speaker (both axes + the #47 clamp); dead page-title status channel deleted; relative times tick every 10 s; PR #236)*
-  - [hook-io] docs/specs/hook-robustness-privacy.md [Shipped]  *(2026-09-26 audit remediation: lock TOCTOU identity-verified steal-close (token+mtime post-rename recheck) + orphan `.stale.*` cleanup; `atomicWriteJson` EPERM/EBUSY retry; `WebSearch`/`Agent` privacy-leak fixes (raw query/description no longer surfaced); `bridge.js` client-forgeable `source` field closed; `generic-llm-bridge.js` `--watch`-dir git-diff scope + anchored ignore regex + `--port=` support; `cli.js` symlink-safe settings write + null-guard uninstall)*
-  - [office-runtime] docs/specs/client-runtime-hygiene.md [Shipped]  *(2026-09-26 audit remediation: confirmed-unchanged (304) poll refreshes the 120s staleness timer; SSE retries every 60s post-give-up, cadence-down gated on a genuine `open` event; persist dedupe key fixed (`_savedAt` excluded); same-day `dailyDoneLedger`/`dailyBlockedLedger` survive a >4h tab-closed gap; `desktopNotifier` per-tick eviction pruning; `clearExternalStatus` eviction parity with `applyExternalStatus`/`abortAgentMovement`)*
-  - [office-runtime] docs/specs/honest-office-events.md [Shipped]  *(2026-09-26 audit remediation: `hasRequiredActors()` symmetric pre-fire refusal for a non-empty-but-wrong cast (AVO-191 sibling); idle-gap inference preserves real carry-fields/`changedAt` instead of a synthetic-fresh signal; real work releases a stale group-event pose; `fireWithCast` exported + mutex/epoch-guarded against stale/aborted-fire races; owner-visible Friday-15:00 cadence swap to `group-meeting` (G2))*
   - When reading specs: only open files tagged with the current task's module.
   - Older `[Shipped]` index lines are in `## Spec Index Archive` at the bottom of this file. Spec bodies stay in `docs/specs/` — only index lines rotate.
 - **Canonical Commands**:
@@ -159,64 +157,56 @@
 
 ## Ship History
 
-### Ship-chore-release-v1.6.12-2026-10-21 (more agents, and a calmer quiet office) · release v1.6.12
+### Ship-chore-release-v1.7.1-2026-11-22
+- Release cut: v1.7.1 packages #274 (every Pixel role walks), #276 (AVO-208/209/210/212/213 settings, storage, list-view and inspector focus fixes) plus housekeeping #271/#272/#275. Three version fields agree; CHANGELOG under-sells (housekeeping separated).
+- Verification: build + bundle budget, pack smoke, vitest and validate before cut; annotated tag + GitHub Release made after the squash merge. No npm publication.
 
-- Cuts merged PR258/259 as v1.6.12 under the established patch-release convention: Antigravity passive observation, separate Gemini CLI project hooks, trusted observed-idle calm and Vite8.2.4 security patch. AVO201/200 remain pending; accepted authenticated Gemini/native Linux live-validation limits remain explicit.
-- This release cut changes only package version, both lock root versions, CHANGELOG and delivery metadata; dependency graph/application code are unchanged. Source features already merged with CI8/8PASS.
-- Validation: full2897PASS/3existing skips; build514383bytes within546154budget; pack-smokePASS; audit0; independent release-notes/version/diff reviewPASS. Final governance evidence is in the release work-log archive.
-- After the release-cut PR is green and merged: annotated v1.6.12 tag at the exact release merge commit, push the tag, then create the latest GitHub Release. Publication is not claimed by this pre-merge metadata checkpoint.
+### Ship-claude-project-sorting-optimization-e0f24e-2026-11-22
+- Quick-win shipped (PR #276): top-ranked P2 review findings AVO-208 (gear toggle + focus), AVO-209 (settings menu bounded and scrollable in short windows, above the Activity Feed), AVO-210 (office loads when localStorage throws; safeStorage helper), AVO-212 (worktree agents and their blockers in list view), AVO-213 (inspector dialog focus path). Implemented by 4 parallel Sonnet subagents in isolated worktrees, merged and reviewed here.
+- Tests: focused 63/63; full 3132 PASS / 5 fail (watcher + codex hook load flakes pass alone 59/59; Windows tar test pre-existing); build + budget PASS (+1.37%); independent review: 2 minor findings fixed (444e15f); headless Chrome checks per item.
 
+### Ship-chore-upgrade-agentic-os-v1.8.39-2026-11-15
+- Hotfix shipped: governance brain Agentic OS v1.8.25 (f250db1) -> v1.8.39 (21b2a9a, main tip = tag). Deploy 203 updated / 2 skipped / 5 new; git: 75 modified + 5 new, framework paths only; 192 manifest files byte-equal to upstream. Kept team-owned current_state.md, .claude/settings.json and .codex/INSTALL.md (deploy force-overwrite reverted: it removed the AVO native Codex hooks section); product EOL rules re-appended below the new framework-scoped .gitattributes block. Owner request 2026-11-15.
+- Tests: validate fail=0; vitest PASS except the pre-existing Windows tar test (watcher flake passes alone); independent review PASS (no blocking defects).
 
-### Ship-hotfix-avo-199-vite-security-2026-10-21
+### Ship-claude-avo-207-walk-roles-batch-2026-11-14
+- Quick-win shipped: AVO-207 increment 2 -- every Pixel role walks with a reviewed side cycle. Arch/Dev from single-frame waves (near/far tone fix on Arch f2 and Dev f2/f3 shoes; Dev hair specks cleared); PM from walk sheet 7b (rounder face) and QA/Ops/Designer/Gate from walk sheet 7c (PM sheet redrawn per role): 50-grid sheets uniformly scaled to the master height plus a near/far tone swap -- owner-approved exceptions, recipe in PROVENANCE. Walking up/down reuses the side cycle on the last left/right side; recipe halo rule (Res byte-identical). Commit 3035711 + the follow-up commit on this branch (stacked on PR #273). Owner approved each look on the live server.
+- Tests: full suite PASS except the pre-existing Windows tar failure (load-sensitive watcher/hook tests pass alone); new state-matrix test (role x status x behavior x motion: one view by fixed priority; mirror, bob and seat clip only where they belong); build + budget PASS (+1.05%); live: every role cycles walk-side-0..3 (mirrored left) and the action poses/back view show on a staged all-working server.
 
-- Owner-approved Vite8.2.1->8.2.4 security patch clears PR259 dependency audit; only existing Vite requirement/package metadata changed, all other locked versions retained. Runtime dependency placement is preserved.
-- Verification: audit0; full2897PASS/3existing skips; build/budget, browser7views45captures0errors and render/panel smoke PASS; independent manifest/lock review PASS. CI final status is tracked on PR259; no merge claim.
+### Ship-claude-gemini-image-quota-character-actions-23ad2f-2026-11-14
+- Feature shipped: AVO-207 increment 1 — Res walks with a reviewed 4-frame side cycle in the Pixel appearance (mirrored for left; up/down, reduced motion and incomplete sets keep the front master; Classic unchanged) + deterministic raw-frame derivation recipe with a mandatory --review overlay. PR #273 (6b41b58, 9e0484d). Owner approved the same-state before/after.
+- Tests: 3109 PASS / 1 pre-existing Windows tar failure (also on main); build + budget PASS; independent red-team review PASS (M1/L2/L3 fixed, M2/M3 gated by overlay review, L1 recorded).
 
+### Ship-chore-release-v1.7.0-2026-11-09
+- Release v1.7.0: optional Pixel appearance, seated working view, honesty-gated signature poses, visitor routes on shared navigation (#267), seated chair back (#268) + distribution-provenance docs (#266). package.json and both package-lock version fields 1.6.14 -> 1.7.0; CHANGELOG narrative.
+- Tag, GitHub Release and release-PR merge are recorded externally, not assumed here. No npm publication.
 
-### Ship-feat-avo-199-all-quiet-2026-10-21
+### Ship-fix-seated-chair-back-2026-11-09
+- Quick-win after owner review: seated agents get a low chair back drawn in front of the body (Classic rounded, Pixel stepped), so the waist clip no longer reads as a cut-off half body. Presentation only.
+- Tests: focused 37/37 + full suite in clean worktree; live capture of all 7 desks in both appearances (docs/reviews/2026-11-08-pixel-phase1/seated-chair-back-before-after.jpg).
 
-- AVO-199: trusted expiring session observation drives transient30s calm; only existing health detail and authorized audio graph change. Empty sprites never prove idle; source/transport validity and lifecycle races fail closed.
-- Owner accepted actual C1-C4 captures and enabling calm; offHours/planningPod flags remain false. PR merge is separate from this delivery checkpoint.
-- Validation:2897PASS/3existing skips; build514383bytes within546154budget; browser7views/45captures/0errors; render/panel smoke PASS; independent review PASS. Review: docs/reviews/2026-10-21-avo-199-review.md.
+### Ship-claude-pixel-character-refresh-2026-11-09
+- Feature shipped: AVO-160 optional Classic/Pixel character appearance over unchanged world geometry (atomic 24-file pack, seated back view while working, honesty-gated signature poses, transparent-edge recipe) plus boss/dog routes on the shared navigation model; source 103c1c3.
+- Tests: clean-tree 3093 PASS / 2 failures reproduced on origin/main (Windows tar, watcher timing flake); build PASS; budget re-based (+11.7 KB over main); live checks 20/20; visitors 0 violations; 3 independent reviews PASS.
+- Not shipped: walk/gait frames (AVO-207 art batches). PR CI, merge and any release are recorded externally, not assumed here.
 
+### Ship-main-registry-identity-docs-2026-10-30
+- Corrected documentation and mutable Release/PR text: this project distributes via GitHub; the npm same-name package points to another repository. No application/dependency/version/tag changes.
+- Verification: official registry repository metadata, five-doc assertions, diff/whitespace checks and governance PASS. Final docs PR CI/merge recorded externally.
 
-### Ship-test-antigravity-watcher-sync-2026-10-20
-
-- Quick-win: test-only completion barriers replace fixed wall sleeps; all38cases and exact freshness/skew assertions preserved. Production unchanged.
-- Validation:155files/2809tests PASS,3existing skips; independentreviewPASS. PR258 final head CI/merge remains pending at this metadata checkpoint.
-
-### Ship-feat-antigravity-gemini-hook-2026-10-20
-
-- Feature shipped: AVO-198 read-only Antigravity observer and project-local Gemini CLI hooks, PR #258; existing producers/UI preserved.
-- Tests: full2809 PASS,3existing skips; Linux Node22/24 CI green; build/budget/render/panel/pack pass.
-- Acceptance: owner excluded further real-device tests; Gemini authenticated sessions/native Linux live scenarios remain unverified, not claimed proven.
-
-### Ship-chore-release-v1.6.11-2026-10-11 (live status over HTTPS, and the characters get a little more personality) · release v1.6.11
-
-- Cuts the 3 PRs merged since `v1.6.10` (#254, #255, #256) as **v1.6.11** (patch). #254/#255 were done by Gemini (Antigravity); #256 is the post-merge review that fixed their cut-off bubble lines and the lore book's false "100% aligned" claim. The release commit contains no app code: `package.json` 1.6.10 -> 1.6.11, **both** `package-lock.json` root version fields (0 `"version": "1.6.10"` strings left), the CHANGELOG narrative, and this entry.
-- CHANGELOG under-sells: one Fixed (HTTPS-hosted office now polls/streams status, #255), one Changed (new short character lines + lore book, explicitly not runtime lines), Housekeeping (dev-only `source-map-js` override for GHSA-68fv-2mgg-jv7q — verified via GitHub advisory API; the ratchet test). Post-merge: **annotated** `v1.6.11` tag on the release merge commit + `gh release create --latest`.
-
-### Ship-fix-dialogue-bubble-fit-2026-10-11 (the new character lines fit their bubbles; the lore book stops claiming its quotes are bubble lines) · AVO-161 Wave B follow-up
-
-- Quick-win shipped: every bubble line #254 added was wider than the 140 px bubble budget (real-font measure: 40/40 en, 38/40 zh-TW rendered cut off, e.g. "日誌不會騙人，它只是…"). All 80 rewritten shorter in the same voice (max 128 / 110 px); owner approved a rendered before/after. New ratchet in `tests/bubbleTextFit.test.jsx` caps cut-off pool lines at 58 en / 14 zh-TW (red on #254 pools, green after). `docs/CHARACTER_LORE.md` + spec AC-2 corrected: 1 of 58 quoted lore lines is a real pool line, so the book now says its quotes are character-voice flavor text. Dead fabricated-bubble staging removed from `scripts/capture-office-lore-preview.mjs`.
-- Tests: vitest 152 files / 2719 passed; build, bundle-budget (+2.83%), pack-smoke, npm audit 0. Also rotated 3 Ship History entries and 1 Spec Index line — both caps were over after #254/#255.
-
-### Ship-fix-https-status-and-security-audit-2026-10-07 (fix HTTPS remote status polling and resolve source-map-js vulnerability)
-
-- Quick-win shipped: Remediated 2 verified defects: (1) Fixed HTTPS remote deployment status polling & SSE termination in src/inference/inferStatus.js where non-localhost HTTPS origins falsely skipped polling and SSE, and (2) pinned source-map-js to ^1.2.2 via package.json overrides, eliminating high-severity CVE (GHSA-68fv-2mgg-jv7q).
-- Tests: 151 test suites passed (2,714 passed, 0 failed), npm audit 0 vulnerabilities, pack-smoke 4/4 assertions PASS, render-smoke PASS across 4 viewports, validate.ps1 PASS (115/115).
-
-### Ship-docs-character-roster-lore-2026-10-02 (character lore book, interconnected storylines, and visual preview)
-
-- Feature shipped: Authored comprehensive 8-agent Character Lore & Office Life book (`docs/CHARACTER_LORE.md`) featuring full agent profiles, desk objects, habits, and 4 interconnected narrative threads weaving character bubbles into collective storylines. Added automated Playwright capture harness (`scripts/capture-office-lore-preview.mjs`) generating high-fidelity visual asset (`docs/assets/office-lore-preview.png`).
-- Tests: dialogueS2Lint 83/83 passed, validate.ps1 115 passed.
-
-### Ship-feat-avo-161-character-dialogue-depth-2026-10-01 (deepen character personalities, hobbies, and philosophies) · AVO-161 Wave B
-
-- Feature shipped: AVO-161 Wave B: Deepened and humanized character dialogues across 8 roles (PM, Arch, Dev, QA, Ops, Res, Gate, Designer) with distinct personalities, hobbies, life philosophies, and quirks in `src/config/characters.json`, `src/locales/en.json`, and `src/locales/zh-TW.json`. Context bubble pools expanded (+3 lines per role) and gossip pool expanded (+16 lines) adhering to ADR-007 channel separation and open-ended non-conclusive content rules (zero banned terminal completion stems).
-- Tests: 150 test suites passed (2,711 passed, 0 failed), dialogueS2Lint passed 83/83, 100% key parity (395/395 keys), smoke passed across 4 viewports.
+### Ship-main-signal-lifecycle-v1.6.14-2026-10-30
+- Feature shipped: truthful Claude lifecycle/error/subagent ownership and optional native Codex hooks; source d53fdf27938cd3e8e9f050e64f0b6c2e08ca461b; PR265.
+- Tests:3050PASS/3existing skips, build/budget, pack5/5, actual Claude blocked149s/native Codex SSE, independent review and source-head CI8/8PASS.
+- Release metadata: v1.6.14 GitHub distribution; final-head CI, squash merge, annotated tag and latest GitHub Release are verified externally, not assumed here. No npm publication claim.
 
 ## Spec Index Archive
+
+  - [hook-io] docs/specs/hook-robustness-privacy.md [Shipped]  *(2026-09-26 audit remediation: lock TOCTOU identity-verified steal-close (token+mtime post-rename recheck) + orphan `.stale.*` cleanup; `atomicWriteJson` EPERM/EBUSY retry; `WebSearch`/`Agent` privacy-leak fixes (raw query/description no longer surfaced); `bridge.js` client-forgeable `source` field closed; `generic-llm-bridge.js` `--watch`-dir git-diff scope + anchored ignore regex + `--port=` support; `cli.js` symlink-safe settings write + null-guard uninstall)*
+  - [office-runtime] docs/specs/client-runtime-hygiene.md [Shipped]  *(2026-09-26 audit remediation: confirmed-unchanged (304) poll refreshes the 120s staleness timer; SSE retries every 60s post-give-up, cadence-down gated on a genuine `open` event; persist dedupe key fixed (`_savedAt` excluded); same-day `dailyDoneLedger`/`dailyBlockedLedger` survive a >4h tab-closed gap; `desktopNotifier` per-tick eviction pruning; `clearExternalStatus` eviction parity with `applyExternalStatus`/`abortAgentMovement`)*
+  - [office-runtime] docs/specs/honest-office-events.md [Shipped]  *(2026-09-26 audit remediation: `hasRequiredActors()` symmetric pre-fire refusal for a non-empty-but-wrong cast (AVO-191 sibling); idle-gap inference preserves real carry-fields/`changedAt` instead of a synthetic-fresh signal; real work releases a stale group-event pose; `fireWithCast` exported + mutex/epoch-guarded against stale/aborted-fire races; owner-visible Friday-15:00 cadence swap to `group-meeting` (G2))*
+  - [multi-agent] docs/specs/pair-programming-huddle.md [Shipped]  *(AVO-106 — co-editing pair OVERLAY (desk-to-desk link); per-agent activeFile, edit-only; redesigned from a huddle per expert panel)*
+  - [ci-infra] docs/specs/ci-render-smoke.md [Shipped]  *(AVO-145 / hardening-wave H1 — blocking render-smoke gate; AC-6 test-the-test proven)*
+  - [hook-io] docs/specs/hook-runtime-contract.md [Shipped]  *(AVO-153 / stability-wave W4 — live-captured fixtures + 143 contract tests; found the tool_response/tool_result divergence → AVO-154)*
 
 > Rotated out of the live **Spec Index** on 2026-08-16 to satisfy the `check_ssot_caps.py`
 > 30-entry advisory cap. These are index lines only — every spec body remains at its

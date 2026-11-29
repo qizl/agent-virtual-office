@@ -21,7 +21,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { scanAndMerge, resolveProjectRoot } from '../src/server/scanSessions.mjs'
+import { scanAndMerge, getSessionStats, resolveProjectRoot } from '../src/server/scanSessions.mjs'
 
 function tmpDir(prefix = 'projectRoot-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -92,6 +92,20 @@ describe('session matching under an npx-style cwd split', () => {
     expect(merged).not.toBeNull()
     expect(merged.source).toBe('claude-cli')
     expect(merged.agents[0].role).toBe('dev')
+  })
+
+  it('matches canonical hook paths through a project alias while filtering other projects', () => {
+    const alias = path.join(statusDir, 'project-alias')
+    fs.symlinkSync(projectRoot, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    writeSession(statusDir, 'office-status-codex-hook-test.json', {
+      ...hookSession(fs.realpathSync.native(projectRoot)),
+      source: 'codex-cli',
+    })
+    writeSession(statusDir, 'office-status-other.json', hookSession(fs.realpathSync.native(packageRoot)))
+
+    const merged = scanAndMerge(statusDir, alias)
+    expect(merged).toMatchObject({ source: 'codex-cli', observedActivity: { state: 'not-idle' } })
+    expect(getSessionStats(statusDir, alias)).toEqual({ hookSessionCount: 1, fileWatcherPresent: false })
   })
 
   // The write sites (`normalized._cwd = PROJECT_ROOT` in both POST handlers) must use the

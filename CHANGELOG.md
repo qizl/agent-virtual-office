@@ -5,6 +5,100 @@ live in `docs/specs/_shipped-log.md`; this file is the high-level story.
 
 Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
+## v1.7.1 — 2026-11-22 — The Pixel crew walks, and the small things work again
+
+### Added
+
+- **Everyone walks in the Pixel look.** All eight roles now step through a walk cycle instead of
+  sliding. Facing left mirrors the cycle, and walking up or down keeps the last side view. Reduced
+  motion and the Classic look are unchanged.
+
+### Fixed
+
+- **The Settings gear closes on a second click.** Opening the menu moves keyboard focus into it,
+  and Escape closes it and returns focus to the gear. Escape now closes only the menu, not an agent
+  card that is open underneath it.
+- **Settings fits short windows.** In small windows (for example 640×360) the menu stays on screen
+  and scrolls. It no longer runs off the top or hides under the Activity Feed button.
+- **The office loads when the browser blocks storage.** With cookies or site data blocked, the page
+  used to stay blank. Saved preferences now fall back to their defaults.
+- **List view shows worktree agents.** An agent working in another git worktree now has its own
+  row with the branch name. If it is waiting for your approval, it also appears in "Needs your
+  attention". Before, it vanished from the list.
+- **The agent card works from the keyboard.** Pressing Enter on an agent moves focus into its card.
+  Closing the card returns focus to that agent.
+
+### Housekeeping / not user-facing
+
+- README refreshed for v1.7.0 visuals; backlog triaged from an office audit.
+- Governance tooling upgraded (Agentic OS v1.8.25 → v1.8.39).
+
+## v1.7.0 — 2026-11-09 — A hand-drawn Pixel look for the office crew
+
+### Added
+
+- **Optional Pixel appearance.** A Classic / Pixel switch in the footer gives the eight employees a
+  hand-drawn pixel-art look. Classic stays the default. Switching changes only how people are drawn:
+  positions, routes, statuses and timers are the same in both looks. If an image fails to load, the
+  office keeps the current look and shows a short notice.
+- **Working at the desk reads as working.** In both looks, an agent that is really working sits at
+  its desk with its back to you, behind the chair back. Idle, done, blocked and waiting agents
+  stand and face you.
+- **Signature poses in Pixel.** Each role has one pose of its own, such as typing, pointing at the
+  board, checking with a magnifier or pressing deploy. Poses that suggest work appear only while the
+  agent is really working. Coffee and reading poses can appear anytime.
+
+### Fixed
+
+- **The boss and the office dog stop walking through desks and walls.** Their visits now follow the
+  same walkable paths as everyone else, at a steady pace, and they are drawn in front of or behind
+  people correctly.
+
+### Housekeeping / not user-facing
+
+- Documentation corrects where this project is distributed (GitHub source; the npm package with the
+  same name belongs to another repository).
+- Bundle-size budget re-based (+11.7 KB for the appearance feature).
+- Walking animation frames for Pixel are not in this release; they will arrive in later small updates.
+
+## v1.6.14 — 2026-10-30 — Clearer lifecycle signals across Claude and Codex
+
+### Added
+
+- **Optional native Codex lifecycle hooks.** Six project-local callbacks feed sanitized status
+  metadata through the existing office transport after normal Codex review and trust. The adapter
+  represents one root thread per session; child events do not become separate roles.
+
+### Fixed
+
+- **Claude reports more lifecycle evidence accurately.** Tool failures, attributable approval
+  waits, session end, and subagent workflow are handled without treating turn stop as task success.
+- **Claude session handoffs retire obsolete state.** Blocked stays blocked instead of becoming an
+  approval wait after silence; role switches and single/multi-agent snapshots retire old identities,
+  and stale owner/subagent callbacks cannot clobber the current session.
+
+### Changed
+
+- **Installer and integration guidance explain the trust boundary.** Codex setup preserves unrelated
+  project settings and `notify`, and uses the platform's normal review flow. The native Codex adapter
+  writes only fixed sanitized status metadata; local hook execution and network exposure remain trust decisions.
+- **Setup examples use this project's GitHub source distribution.** The identically named npm
+  registry package belongs to a different repository (`shahwaiz90/virtual-office`).
+
+## v1.6.13 — 2026-10-24 — Small playful moments around the office
+
+### Added
+
+- **The lounge table's paper star responds to your press.** Short, medium and long presses get distinct, bounded reactions, with keyboard support and reduced-motion feedback.
+- **A pinned postcard can be previewed and saved.** Choose a plant or cat sticker and export a local PNG; postcard details remain unchanged, and downloads stay local.
+- **Optional cozy reactions.** When enabled, plants sway, pets react and idle characters wave. The preference is off by default; the paper star and postcard work without it.
+
+### Changed
+
+- **Keyboard focus is easier to see.** Warm focus feedback appears without a black frame, while pointer interactions keep their existing appearance.
+- **Postcard preview works under the existing production CSP.** Preview rendering uses a local data URL; downloads use separately managed Blob URLs with stale-render protection and cleanup.
+- **README screenshots and scene guidance are refreshed.** English and Traditional Chinese README sections now show the production scene and explain where to find the direct interactions.
+
 ## v1.6.12 — 2026-10-21 — More agents, and a calmer quiet office
 
 Two pull requests since v1.6.11 (#258 and #259).
@@ -334,7 +428,7 @@ the README tells you to, the office could not see your agents at all.
 
 ### Fixed
 
-- **The office shows your agents over `npx` again** — launched via `npx agent-virtual-office`, every
+- **The office shows your agents over the project CLI again** — every
   hook-written status file was discarded as belonging to "another project", so the banner sat on
   *"No agent signal yet"* and agent names degraded to raw `.jsonl` filenames no matter how correctly
   the hook was installed. The office matched sessions against its own package directory instead of the

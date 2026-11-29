@@ -12,6 +12,12 @@ import BehaviorBubble, { shouldFlipBubbleBelow, isSpeakerOnScreen } from './Beha
 import OneShotSmil from './OneShotSmil.jsx'
 import { shouldShakeDesk } from '../systems/eventJuice.js'
 import { pickPokeReaction, pickQuipIndex } from '../systems/pokeReaction.js'
+import { applyIdleWave, canIdleWave } from '../systems/idleWave.js'
+import { applyBackView } from '../systems/backView.js'
+import { isSeatedAtDesk } from '../systems/seating.js'
+import { pixelHasBackView, resolvePixelRole } from '../systems/characterAppearance.js'
+import { useCozyInteractions } from './useCozyInteractions.js'
+import { CharacterBody, useOfficeAppearance } from './CharacterBody.jsx'
 
 // Character sprite scale. The root <g> scales by this; the name-tag/bubble group undoes it with
 // 1/CHAR_SCALE. Keep both in sync via this one constant.
@@ -122,6 +128,12 @@ const EYE = '#1a1a2a'
 const WHITE = '#FFFFFF'
 const MOUTH = '#C08060'
 const BLUSH = '#FFB6C1'
+
+// Idempotent per render (same facing -> same value), so it is safe under React's double render.
+function rememberSideFacing(ref, facing) {
+  if (facing === 'left' || facing === 'right') ref.current = facing
+  return ref.current
+}
 
 // Base character facing down (idle frame 0)
 // Row by row: 0=top of head ... 19=feet
@@ -416,12 +428,12 @@ function PixelSprite({ grid, flipX = false, scale = 1 }) {
 
 // ─── Full Sprite with shadow ──────────────────────────────────────────
 // React.memo: AgentCharacter re-renders ~30fps while the character walks (setRenderPos
-// fires every other RAF frame). Of CharacterPixelSprite's five props only walkFrame
+// fires every other RAF frame). Only walkFrame
 // (250ms cadence) and isMoving change during a walk — charId/expression/facing are
 // stable. Memo elides the component invocation (and its baseRole string-split +
 // CHAR_STYLES lookup) on the ~28-of-30 frames per second where no prop changed; the
 // inner useMemos only guarded the sprite-grid generation, not the function body itself.
-export const CharacterPixelSprite = React.memo(function CharacterPixelSprite({ charId, expression, isMoving, walkFrame, facing }) {
+export const CharacterPixelSprite = React.memo(function CharacterPixelSprite({ charId, expression, isMoving, walkFrame, facing, idleWave = null, back = false }) {
   // Strip session prefix for style lookup: "feat-x~dev" → use dev's style
   const baseRole = charId.includes('~') ? charId.split('~').pop() : charId
   const style = CHAR_STYLES[charId] || CHAR_STYLES[baseRole] || CHAR_STYLES.pm
@@ -437,17 +449,35 @@ export const CharacterPixelSprite = React.memo(function CharacterPixelSprite({ c
   }, [style.hair, style.clothes, style.hairStyle, gender])
 
   const grid = useMemo(() => {
-    const base = isMoving ? (walkFrame ? sprites.walk2 : sprites.walk1) : sprites.idle
+    // Seated back view (R1 option C): face rows become the back of the head; expressions are
+    // not visible from behind, live status stays in the overlays.
+    if (back && !isMoving) return applyBackView(sprites.idle, style.hair, darken(style.hair, 30))
+    const base = isMoving ? (walkFrame % 2 ? sprites.walk2 : sprites.walk1) : sprites.idle
     return applyExpression(base, expression)
-  }, [isMoving, walkFrame, sprites, expression])
+  }, [isMoving, walkFrame, sprites, expression, back, style.hair])
 
-  const flipX = facing === 'left'
+  const flipX = facing === 'left' && !back
+  const waveGrids = useMemo(() => idleWave && !isMoving && !back
+    ? [0, 1].map(phase => applyIdleWave(grid, { phase, skin: SKIN, sleeve: style.clothes }))
+    : null, [grid, idleWave, isMoving, back, style.clothes])
 
   return (
     <g>
       {/* Shadow */}
       <ellipse cx={0} cy={1} rx={10} ry={3} fill="rgba(0,0,0,0.15)" />
-      <PixelSprite grid={grid} flipX={flipX} scale={1} />
+      {waveGrids ? (
+        <g key={idleWave} data-idle-wave="1">
+          {waveGrids.map((waveGrid, phase) => (
+            <g key={phase} data-idle-wave-phase={phase} opacity={phase === 0 ? 1 : 0}>
+              <OneShotSmil>
+                <animate attributeName="opacity" values={phase === 0 ? '1;0;1;1' : '0;1;0;0'}
+                  keyTimes="0;0.3;0.65;1" calcMode="discrete" dur="0.42s" repeatCount="1" fill="freeze" />
+              </OneShotSmil>
+              <PixelSprite grid={waveGrid} flipX={flipX} scale={1} />
+            </g>
+          ))}
+        </g>
+      ) : <PixelSprite grid={grid} flipX={flipX} scale={1} />}
     </g>
   )
 })
@@ -759,6 +789,10 @@ function AgentCharacter({ agent }) {
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
   const historyStage = useOfficeStore((s) => s.dashboardHistoryPresentation?.stage)
   const reducedMotion = useOfficeStore((s) => s.reducedMotion)
+  const { active: officeAppearance } = useOfficeAppearance()
+  // The Pixel pack has no MAW role art. Keep their distinct Classic bodies.
+  const appearance = mawMember ? 'classic' : officeAppearance
+  const cozyInteractions = useCozyInteractions()
   // AVO-132: session effort level intensifies the working glow ring (folded in from the
   // removed ThinkingAura). Subscribe to just `effort` so we re-render only when it changes.
   const effort = useOfficeStore((s) => s.effort)
@@ -817,6 +851,8 @@ function AgentCharacter({ agent }) {
   const socialTargetRef = useRef(null)   // { targetId, position } captured in doSchedule for social walks; cleared on arrival/abort
   const nudgeCountRef = useRef(0)        // AVO-156 arrival nudge: max ONE aside-step per journey (no cascade); reset at each new walk start
   const [walkFrame, setWalkFrame] = useState(0)
+  // AVO-207: last left/right facing; walking up/down reuses the side walk cycle on that side.
+  const sideFacingRef = useRef('right')
   // AVO-128: name tags are revealed only when an agent is active (working/blocked/
   // planning/done) or hovered, and hidden at rest — at idle, identity rides on the
   // sprite + color + desk position. `hovered` lets a desktop user pull up any name.
@@ -943,7 +979,8 @@ function AgentCharacter({ agent }) {
   // Walk animation timer (leg alternation)
   useEffect(() => {
     if (!isWalking) return
-    const iv = reducedMotion ? null : setInterval(() => setWalkFrame((f) => 1 - f), WALK_FRAME_INTERVAL)
+    // 0..3 walk step: Classic alternates legs on step % 2; Pixel walk cycles use all four (AVO-207).
+    const iv = reducedMotion ? null : setInterval(() => setWalkFrame((f) => (f + 1) % 4), WALK_FRAME_INTERVAL)
     return () => { if (iv) clearInterval(iv) }
   }, [isWalking, reducedMotion])
 
@@ -1590,6 +1627,12 @@ function AgentCharacter({ agent }) {
   // unmount cleanup clears both. (Audit AVO-159 follow-up: divergence is deliberate, documented.)
   const pokeQuipTimerRef = useRef(null)
   const pokeBobTimerRef = useRef(null)
+  const waveEligible = canIdleWave({ enabled: !historical && cozyInteractions, status: agentState?.status,
+    isMoving: isWalking || agentState?.isMoving, reducedMotion })
+  useEffect(() => {
+    // Consume the gesture when interrupted; returning to idle must not replay an old poke.
+    if (!waveEligible) setPokeBob(previous => previous?.wave ? { ...previous, wave: false } : previous)
+  }, [waveEligible])
   useEffect(() => () => {
     if (pokeQuipTimerRef.current) clearTimeout(pokeQuipTimerRef.current)
     if (pokeBobTimerRef.current) clearTimeout(pokeBobTimerRef.current)
@@ -1599,21 +1642,24 @@ function AgentCharacter({ agent }) {
     const state = useOfficeStore.getState()
     if (state.integration === 'dashboard' && state.mawMeta?.dashboard_history) return
     const now = Date.now()
-    // Read the agent's REAL status fresh from the store at call time (stable empty-deps
-    // closure; never stale). Honest by construction — we only READ status, never write.
-    const status = (useOfficeStore.getState().agents[id]?.status) || 'idle'
+    // Read the agent's REAL status fresh from the store at call time rather than
+    // capturing it. Honest by construction — we only READ status, never write.
+    const latest = state.agents[id]
+    const status = latest?.status || 'idle'
     const r = pickPokeReaction(status, pokeHistoryRef.current, now)
     pokeHistoryRef.current = r.nextHistory
     const pool = t(r.turnAway ? 'poke.turnaway' : `poke.quips.${r.poolKey}`, [])
     const quip = Array.isArray(pool) && pool.length ? pool[pickQuipIndex(pool.length, r.streak)] : null
     pokeSeqRef.current += 1
     setPokeQuip(quip)
-    setPokeBob({ seq: pokeSeqRef.current, intensity: r.intensity })
+    setPokeBob({ seq: pokeSeqRef.current, intensity: r.intensity,
+      wave: canIdleWave({ enabled: cozyInteractions, status: latest?.status,
+        isMoving: movingRef.current || latest?.isMoving, reducedMotion }) })
     if (pokeQuipTimerRef.current) clearTimeout(pokeQuipTimerRef.current)
     pokeQuipTimerRef.current = setTimeout(() => setPokeQuip(null), 1200)
     if (pokeBobTimerRef.current) clearTimeout(pokeBobTimerRef.current)
     pokeBobTimerRef.current = setTimeout(() => setPokeBob(null), r.intensity === 'normal' ? 460 : 720)
-  }, [id])
+  }, [id, cozyInteractions, reducedMotion])
 
   const handleClick = useCallback((e) => {
     e.stopPropagation()
@@ -1637,12 +1683,21 @@ function AgentCharacter({ agent }) {
   }, [handleClick, firePoke])
 
   // History overrides only presentation. Recorded status/verdict stay in agentState.
-  const state = historical && historyAgent ? { ...agentState,
-    behavior: historyAgent.behavior, expression: historyAgent.expression,
-    bubble: historyAgent.active ? `${historyStage} · ${agentState?.bubble || ''}` : null,
+  const presentation = historical ? historyAgent : null
+  const state = presentation ? { ...agentState,
+    behavior: presentation.behavior, expression: presentation.expression,
+    bubble: presentation.active ? `${historyStage} · ${agentState?.bubble || ''}` : null,
   } : agentState || {}
-  const pos = historical && historyAgent ? historyAgent.position : renderPos || state.position || { x: 0, y: 0 }
-  const displayedWalking = historical && historyAgent ? historyAgent.isMoving : isWalking
+  const pos = presentation?.position || renderPos || state.position || { x: 0, y: 0 }
+  const displayedWalking = presentation?.isMoving ?? isWalking
+  const displayedWalkFrame = presentation?.walkFrame ?? walkFrame
+  const displayedFacing = presentation?.facing || state.facing || 'down'
+  // A seek to a vertical-facing frame must not inherit the last rendered frame's direction.
+  const sideFacing = historical ? 'right' : rememberSideFacing(sideFacingRef, displayedFacing)
+  // R1 option C: sitting at one's own desk -> back view, lower body behind the chair. Pixel only
+  // sits once that role has a REVIEWED back-view asset; otherwise it keeps the front master.
+  const seated = !historical && isSeatedAtDesk({ id, position: pos, isWalking, isMoving: state.isMoving, inGroupEvent: state.inGroupEvent, status: state.status || 'idle' })
+    && (appearance !== 'pixel' || pixelHasBackView(resolvePixelRole(id)))
   const session = state.session || null
 
   // Name tag dimensions — memoized on `name`. estimateTextWidth runs a per-codepoint
@@ -1754,13 +1809,22 @@ function AgentCharacter({ agent }) {
         </circle>
       )}
 
-      <CharacterPixelSprite
-        charId={id}
-        expression={state.expression || 'normal'}
-        isMoving={displayedWalking}
-        walkFrame={historical && historyAgent ? historyAgent.walkFrame : walkFrame}
-        facing={historical && historyAgent ? historyAgent.facing : state.facing || 'down'}
-      />
+      {/* Phase-1 Pixel appearance swaps ONLY this decorative body; everything else in this
+          actor group (rings, labels, badges, bubbles, input) is shared by both appearances. */}
+      <CharacterBody appearance={appearance} charId={id} isMoving={displayedWalking} reducedMotion={reducedMotion}
+        seated={seated} seatClipId={`seat-clip-${id}`} behavior={state.behavior} status={state.status || 'idle'}
+        facing={displayedFacing} sideFacing={sideFacing} walkStep={displayedWalkFrame}
+        classic={(
+          <CharacterPixelSprite
+            charId={id}
+            expression={state.expression || 'normal'}
+            isMoving={displayedWalking}
+            walkFrame={displayedWalkFrame}
+            facing={displayedFacing}
+            idleWave={!seated && waveEligible && pokeBob?.wave ? pokeBob.seq : null}
+            back={seated}
+          />
+        )} />
 
       {/* Behavior-specific indicator icon */}
       {/* AVO-134: a one-shot pop-in (scale + slight squash) when the behavior CHANGES.

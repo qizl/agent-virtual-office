@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useOfficeStore, STATUS_COLORS } from '../systems/store'
 import { charName, behaviorLabel, t, useLocale, eventName } from '../i18n'
 import { CharacterPixelSprite } from './AgentCharacter'
+import { CharacterBody, useOfficeAppearance } from './CharacterBody.jsx'
 import { agentLineLabel, taskChipLabel, formatTokens } from './ControlPanel'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
@@ -53,6 +54,8 @@ function DetailChip({ icon, label, value }) {
 
 function ChatCard({ agent, ext, status, doneCount, blockedCount, subagents, expanded, onToggle, reducedMotion, dimmed, now }) {
   const name = charName(agent.id)
+  const session = agent.session || null // worktree branch slug — the office shows it as a badge
+  const appearance = useOfficeAppearance().active
   const color = presenceColor(status)
   const blocked = status === 'blocked'
   const busy = isBusy(status)
@@ -75,8 +78,9 @@ function ChatCard({ agent, ext, status, doneCount, blockedCount, subagents, expa
     >
       <button onClick={onToggle} className="w-full flex items-center gap-3 px-3 py-3 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70" aria-expanded={expanded}>
         <div className="relative shrink-0">
-          <svg viewBox="-18 -40 36 46" width="46" height="56" aria-hidden="true">
-            <CharacterPixelSprite charId={agent.id} expression={agent.expression || 'normal'} isMoving={false} walkFrame={0} facing="down" />
+          <svg viewBox={appearance === 'pixel' ? '-22 -48 44 52' : '-18 -40 36 46'} width="46" height="56" aria-hidden="true">
+            <CharacterBody appearance={appearance} charId={agent.id}
+              classic={<CharacterPixelSprite charId={agent.id} expression={agent.expression || 'normal'} isMoving={false} walkFrame={0} facing="down" />} />
           </svg>
           <span
             className="absolute bottom-1 right-0 w-3 h-3 rounded-full ring-2 ring-white dark:ring-gray-800"
@@ -89,6 +93,7 @@ function ChatCard({ agent, ext, status, doneCount, blockedCount, subagents, expa
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-base font-semibold text-gray-800 dark:text-gray-100 truncate">{name}</span>
+            {session && <span className="text-[10px] font-mono text-gray-400 dark:text-gray-500 truncate shrink min-w-0" data-roster-session={session} title={session}>{session.slice(0, 16)}</span>}
             {since && <span className="ml-auto text-xs text-gray-400 shrink-0 tabular-nums">{since}</span>}
           </div>
           <div className="text-sm text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
@@ -169,10 +174,9 @@ export default function NarrowRoster() {
   // array element-wise, so it short-circuits unless a salience-relevant field actually changed.
   const presenceSig = useOfficeStore(useShallow((s) =>
     Object.values(s.agents)
-      .filter((a) => !a.session)
       .map((a) => {
         const ext = s.externalStatus[a.id]
-        return `${a.id}|${ext?.status || a.status || 'idle'}|${a.behavior || ''}|${a.bubble || ''}|${ext?.task || ''}|${ext?.expiresAt || 0}|${ext?.changedAt || 0}`
+        return `${a.id}|${a.session || ''}|${ext?.status || a.status || 'idle'}|${a.behavior || ''}|${a.bubble || ''}|${ext?.task || ''}|${ext?.expiresAt || 0}|${ext?.changedAt || 0}`
       })
   ))
   const reducedMotion = useOfficeStore((s) => s.reducedMotion)
@@ -205,8 +209,9 @@ export default function NarrowRoster() {
   // PixelOffice uses for its agentList.)
   const rows = useMemo(() => {
     const s = useOfficeStore.getState()
+    // AVO-212: worktree/session agents ('slug~role') are included — a blocked or awaiting-approval
+    // worktree agent must stay visible in the list view, exactly as it is in the office.
     return Object.values(s.agents)
-      .filter((a) => !a.session)
       .map((a) => {
         const ext = s.externalStatus[a.id]
         const status = ext?.status || a.status || 'idle'
@@ -247,7 +252,7 @@ export default function NarrowRoster() {
     return map
   }, [helpers])
   const activeCount = sorted.filter((r) => !isIdleStatus(r.status)).length
-  const blockedNames = sorted.filter((r) => r.status === 'blocked' || r.status === 'awaiting-approval').map((r) => charName(r.id))
+  const blockedNames = sorted.filter((r) => r.status === 'blocked' || r.status === 'awaiting-approval').map((r) => (r.agent.session ? `${charName(r.id)} (${r.agent.session.slice(0, 16)})` : charName(r.id)))
   const team = teamStatus({ blockedNames, activeWorkflow, activeCount })
   const totalDone = Object.values(doneCounts).reduce((a, b) => a + (b || 0), 0)
   const quiet = activeCount === 0

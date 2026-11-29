@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react'
+import { SETTINGS_POPOVER_STYLE, isOutsideSettings, focusFirstItem, handleSettingsKey } from './settingsPopover'
 import { useShallow } from 'zustand/react/shallow'
 import { useOfficeStore, STATUS_COLORS } from '../systems/store'
 import { behaviorLabel, charName, t, setLocale, availableLocales, useLocale, eventName } from '../i18n'
 import { requestNotificationPermission, getNotificationState } from '../inference/desktopNotifier'
 import { PET_TYPES } from '../systems/petState.js'
 import { THEMES } from '../systems/theme.js'
-import { classifyMood } from '../systems/classify.js'
-import { renderDailyCard, shareOrDownloadCard, todayKey } from '../systems/dailyCard.js'
+import { useCozyInteractions } from './useCozyInteractions.js'
+import { setCozyInteractionsEnabled } from '../systems/cozyPreferences.js'
 
 const statusOptions = ['idle', 'working', 'blocked', 'done']
 
@@ -16,6 +17,9 @@ const statusOptions = ['idle', 'working', 'blocked', 'done']
 // binding x into THIS module's scope — the component's internal calls would then crash with
 // "x is not defined" (regression caught only by actually loading the page).
 import { taskChipLabel, blockedReasonLabel, blockedReasonGlyph, formatTokens, agentLineLabel, attentionStripState, controlPanelPresenceRows, shouldShowWatchdogDiag, isRafDebugEnabled, healthDotState, healthDotDetail } from './controlPanelLabels.js'
+import { requestAppearance } from '../systems/characterAppearance'
+import { safeGet, safeSet } from '../utils/safeStorage.js'
+import { useOfficeAppearance } from './CharacterBody.jsx'
 export { taskChipLabel, blockedReasonLabel, blockedReasonGlyph, formatTokens, agentLineLabel, attentionStripState, controlPanelPresenceRows, shouldShowWatchdogDiag, isRafDebugEnabled, healthDotState, healthDotDetail }
 
 // #39 types: emoji shown on the "change pet" button per current skin.
@@ -32,6 +36,37 @@ const HEALTH_TONE = {
   emerald: { bg: 'bg-emerald-500',              text: 'text-emerald-600 dark:text-emerald-400' },
   gray:    { bg: 'bg-gray-400 dark:bg-gray-500', text: 'text-gray-500 dark:text-gray-400' },
 }
+
+// Phase-1 Classic/Pixel appearance switch (spec: phased-pixel-character-refresh). Presentation
+// only: the pack swaps after all eight images load + decode; a failure keeps the current style.
+function AppearanceSwitch() {
+  const { requested, active, status } = useOfficeAppearance()
+  const loading = status === 'loading'
+  const failed = status === 'error'
+  const title = loading ? t('settings.appearanceLoading', 'Loading Pixel characters…')
+    : failed ? t('settings.appearanceError', 'Pixel characters could not load; keeping the current style.')
+    : t('settings.appearance', 'Character style')
+  const opt = (value, label) => {
+    const pressed = active === value
+    return (
+      <button type="button" aria-pressed={pressed} data-appearance-option={value}
+        onClick={() => { if (requested !== value || failed) requestAppearance(value) }}
+        className={`px-1.5 py-1 transition-colors ${pressed ? 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
+        {label}{value === 'pixel' && loading ? '…' : ''}{value === 'pixel' && failed ? ' ⚠' : ''}
+      </button>
+    )
+  }
+  return (
+    <div role="group" aria-label={t('settings.appearance', 'Character style')} title={title} data-appearance-status={status}
+      className="flex rounded border border-gray-300 dark:border-gray-600 overflow-hidden">
+      {opt('classic', t('settings.appearanceClassic', 'Classic'))}
+      {opt('pixel', t('settings.appearancePixel', 'Pixel'))}
+      {/* Always mounted so assistive tech announces the text change on failure. */}
+      <span className="sr-only" role="status" aria-live="polite">{failed ? title : ''}</span>
+    </div>
+  )
+}
+
 function HealthDot({ dot, reducedMotion, calm }) {
   const tone = HEALTH_TONE[dot.tone] || HEALTH_TONE.gray
   const detail = healthDotDetail(dot, t, calm)
@@ -86,7 +121,6 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
   const setPetType = useOfficeStore((s) => s.setPetType)
   const theme = useOfficeStore((s) => s.theme)              // AVO-123
   const setTheme = useOfficeStore((s) => s.setTheme)
-  const mood = useOfficeStore((s) => s.mood)                // AVO-115 share card hero
   // #28: RAF-watchdog stall counter — surfaced as an opt-in DEV diagnostic chip (see render; off by
   // default, `?debug=raf`). Cheap primitive subscription; re-renders only when a stall bumps the count.
   const watchdogRestarts = useOfficeStore((s) => s.watchdogRestarts)
@@ -121,18 +155,23 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
   // #39 consolidation: a ⚙ settings popover holds the cosmetic toggles + notify + dev test, so the
   // bottom bar stays lean (pause · view · lang · run · ⚙).
   const [showSettings, setShowSettings] = useState(false)
+  const cozyEnabled = useCozyInteractions()
   const settingsRef = React.useRef(null)
+  const gearRef = React.useRef(null)
   useEffect(() => {
     if (!showSettings) return
-    const onKey = (e) => { if (e.key === 'Escape') setShowSettings(false) }
-    const onDown = (e) => { if (settingsRef.current && !settingsRef.current.contains(e.target)) setShowSettings(false) }
+    // AVO-208: move focus into the menu on open so Tab continues inside it.
+    focusFirstItem(settingsRef.current)
+    // Esc closes and returns focus to the gear; the gear is not "outside" (its click toggles).
+    const onKey = (e) => { handleSettingsKey(e, () => setShowSettings(false), gearRef.current) }
+    const onDown = (e) => { if (isOutsideSettings(e.target, settingsRef.current, gearRef.current)) setShowSettings(false) }
     document.addEventListener('keydown', onKey)
     document.addEventListener('mousedown', onDown)
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown) }
   }, [showSettings])
   const [showInfo, setShowInfo] = useState(() => {
     if (typeof window === 'undefined') return false
-    return !localStorage.getItem('office-onboarded')
+    return !safeGet('office-onboarded')
   })
   // Notification permission state (#8). Init from current state; refresh after request.
   const [notifyState, setNotifyState] = useState(() => getNotificationState())
@@ -149,34 +188,6 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
     () => controlPanelPresenceRows({ agents: agentList, externalStatus }),
     [agentList, externalStatus]
   )
-  // AVO-115: opt-in cozy postcard. Gathers ONLY honest signals (done/blocked from the
-  // existing ledgers + live mood), renders client-side, then shares-or-downloads. The
-  // button is disabled while busy (no double-render).
-  const [cardBusy, setCardBusy] = useState(false)
-  const handleShareCard = async () => {
-    if (cardBusy) return
-    setCardBusy(true)
-    try {
-      const dayKey = todayKey()
-      const blob = await renderDailyCard({
-        dayKey,
-        doneTotal: totalDoneToday,
-        blockedTotal: totalBlockedToday,
-        mood,
-        weather: classifyMood(mood).family,
-        locale: lang,
-      })
-      const filename = t('dailyCard.filename', 'agent-office-{date}.png').replace('{date}', dayKey)
-      await shareOrDownloadCard(blob, filename, {
-        title: t('dailyCard.shareTitle', 'Today at the office'),
-        text: t('dailyCard.shareText', ''),
-      })
-    } catch (err) {
-      console.warn('[Office] share card failed:', err)
-    } finally {
-      setCardBusy(false)
-    }
-  }
   const isPanel = mode === 'panel'
 
   const setStatus = (id, status) => useOfficeStore.getState().setManualAgentStatus(id, status)
@@ -197,7 +208,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
 
   const dismissInfo = () => {
     setShowInfo(false)
-    localStorage.setItem('office-onboarded', '1')
+    safeSet('office-onboarded', '1')
   }
 
   // ─── Panel mode: compact single-line status bar ───
@@ -312,11 +323,14 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
       {/* #39 consolidation: ⚙ settings popover — cosmetic toggles + notifications + dev test, grouped
           off the bar. Esc / click-outside close (see effect). */}
       {showSettings && (
+        <div ref={settingsRef} className="absolute bottom-full right-2 mb-2 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg text-xs z-[60]">
+        {/* AVO-209: the scroll box is an inner element so the triangle pointer (outside its box) is not clipped.
+            settingsRef sits on this outer wrapper so a mousedown on the pointer still counts as inside. */}
         <div
-          ref={settingsRef}
           role="menu"
           aria-label={t('aria.settings', 'Settings')}
-          className="absolute bottom-full right-2 mb-2 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-2 text-xs z-50"
+          style={SETTINGS_POPOVER_STYLE}
+          className="p-2 rounded-lg"
         >
           {/* AVO-130: controls demoted off the resting bar. Actions (language/view/run/help)
               up top, separated from the cosmetic toggles below by a divider. */}
@@ -419,13 +433,13 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
             <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${showTest ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>{showTest ? t('settings.on', 'On') : t('settings.off', 'Off')}</span>
           </button>}
           <div className="border-t border-gray-100 dark:border-gray-700 my-1" />
-          {/* AVO-115: opt-in cozy share postcard — an action, not a toggle. Lives here in ⚙, never the resting bar. */}
-          <button onClick={handleShareCard} disabled={cardBusy}
-            aria-label={t('dailyCard.shareAria', 'Generate and download today\'s office postcard')}
-            className="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700/60 text-gray-700 dark:text-gray-200 disabled:opacity-60 disabled:cursor-wait">
-            <span>{t('settings.shareCard', "Share today's card")}</span>
-            <span aria-hidden="true">{cardBusy ? '…' : '🖼️'}</span>
+          {/* Scene interactions are operated directly on their objects; only preferences live here. */}
+          <button role="switch" aria-checked={cozyEnabled} onClick={() => setCozyInteractionsEnabled(!cozyEnabled)}
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700/60 text-gray-700 dark:text-gray-200">
+            <span>{t('cozy.enable', 'Small interactions')}</span>
+            <span>{cozyEnabled ? t('settings.on', 'On') : t('settings.off', 'Off')}</span>
           </button>
+        </div>
           {/* Triangle pointer (right-anchored) */}
           <div className="absolute top-full right-3 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[6px] border-l-transparent border-r-transparent border-t-white dark:border-t-gray-800" />
         </div>
@@ -488,15 +502,17 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
         {/* AVO-129 + AVO-127: the ✓/✗ KPI and 🪙 token meter live on-demand in the info popover
             (opened from the ⚙ menu). AVO-130: language, list-view, run-workflow, help, and the
             platform label are all demoted off the resting bar into the ⚙ menu / info popover, so
-            the persistent cluster is just the health dot + pause + gear. */}
+            the persistent cluster is the health dot + Classic|Pixel switch + pause + gear. */}
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <AppearanceSwitch />
           <button onClick={togglePause} className="px-2 py-1 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-600 dark:text-gray-300" title={`${displayPaused ? t('aria.resume', 'Resume') : t('aria.pause', 'Pause')} (Space)`} aria-label={displayPaused ? t('aria.resume', 'Resume') : t('aria.pause', 'Pause')}>
             {displayPaused ? '▶' : '⏸'}
           </button>
           {/* #39 + AVO-130: ⚙ menu now also holds language, view-mode, run-workflow, and help,
               alongside the cosmetic toggles + notifications + dev test, so the bar stays lean. */}
           <button
+            ref={gearRef}
             onClick={() => setShowSettings((v) => !v)}
             className={`px-2 py-1 rounded border transition-colors ${showSettings ? 'bg-gray-200 border-gray-400 text-gray-700 dark:bg-gray-700 dark:text-gray-200' : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
             title={t('aria.settings', 'Settings')}
