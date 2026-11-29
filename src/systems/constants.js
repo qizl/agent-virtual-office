@@ -7,6 +7,7 @@
 // window — shortest behavior duration (8s) + BEHAVIOR_STUCK retries (~15s) = 23s;
 // 900px / 60 = 15s, comfortable.
 export const WALK_SPEED = 60            // pixels per second
+export const DOOR_RETRY_MS = 250
 export const WALK_FRAME_INTERVAL = 250  // ms between leg alternation
 
 // Behavior scheduling

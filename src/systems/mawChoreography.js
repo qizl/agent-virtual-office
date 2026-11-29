@@ -41,13 +41,13 @@ export const STAGGER_MS = 600
 
 /** Fisher–Yates shuffle of the launch-slot deck (Math.random seam, mocked in
  * tests for deterministic order assertions). */
-function shuffledIndices(count) {
+export function mawLaunchDelays(count, random = Math.random) {
   const order = Array.from({ length: count }, (_, i) => i)
   for (let i = order.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(random() * (i + 1))
     ;[order[i], order[j]] = [order[j], order[i]]
   }
-  return order
+  return order.map((slot) => slot * STAGGER_MS)
 }
 const WANDER_INTERVAL_MS = 15_000
 const WANDER_CHANCE = 0.10
@@ -328,8 +328,8 @@ export function wanderCandidates({ members, workingSince, restingSince, now = Da
 export function planChoreography({ prevPhase, members, workSeatsByMember = new Map(), occupiedWorkSeats = new Set(), restSeatsByMember = new Map(), restSeatsTaken = new Set() }) {
   const actions = []
   let slotDeck = null
-  const takeLaunchSlot = () => {
-    if (!slotDeck) slotDeck = shuffledIndices(members.length)
+  const takeLaunchDelay = () => {
+    if (!slotDeck) slotDeck = mawLaunchDelays(members.length)
     return slotDeck.shift()
   }
   const assignWork = (member) => {
@@ -371,7 +371,7 @@ export function planChoreography({ prevPhase, members, workSeatsByMember = new M
         agentId: `${member.id}~${member.role}`,
         target: seat,
         behavior: 'idle', // transit; restored to the status animation on arrival
-        staggerMs: immediate ? 0 : takeLaunchSlot() * STAGGER_MS,
+        staggerMs: immediate ? 0 : takeLaunchDelay(),
         kind: immediate ? 'deliver' : 'enter',
       })
     } else {
@@ -381,7 +381,7 @@ export function planChoreography({ prevPhase, members, workSeatsByMember = new M
         agentId: `${member.id}~${member.role}`,
         target: seat,
         behavior: 'idle',
-        staggerMs: takeLaunchSlot() * STAGGER_MS,
+        staggerMs: takeLaunchDelay(),
         kind: 'rest',
       })
     }
@@ -1208,8 +1208,8 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     // confirmation visits). Slots reset every batch — never cumulative.
     const now = Date.now()
     let slotDeck = null
-    const takeLaunchSlot = () => {
-      if (!slotDeck) slotDeck = shuffledIndices(members.length)
+    const takeLaunchDelay = () => {
+      if (!slotDeck) slotDeck = mawLaunchDelays(members.length)
       return slotDeck.shift()
     }
     for (const member of members) {
@@ -1250,7 +1250,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
         : phase === 'task' || postIsDeskNow ? stableWorkSeat(member) : stableRestSeat(member)
       // CR-14 (R13): random departure slot; delivering members (awaiting-
       // approval) still hurry straight to the work seat at once.
-      const delay = (!forceWorkPost && member.status === 'awaiting-approval') ? 0 : takeLaunchSlot() * STAGGER_MS
+      const delay = (!forceWorkPost && member.status === 'awaiting-approval') ? 0 : takeLaunchDelay()
       // The pending record is owned by ITS callback only: rapid rest/task toggles
       // stack several scheduled walks, and an older callback firing late must
       // never delete a newer pending record — the stale reap could no longer roll

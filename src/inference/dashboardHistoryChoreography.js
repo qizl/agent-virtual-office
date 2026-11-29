@@ -1,8 +1,10 @@
 // Recorded facts and illustrative motion stay separate. This module has no clock,
 // store writes, live queues or inferred activity; its caller owns elapsed display time.
 import { calculateJourney, calcFacing } from '../systems/movementSystem.js'
-import { clampToVisible, MAW_ROLE_WORK_BEHAVIOR } from '../systems/mawChoreography.js'
+import { clampToVisible, mawLaunchDelays, MAW_ROLE_WORK_BEHAVIOR } from '../systems/mawChoreography.js'
 import { handoffApproachPoint } from '../systems/mawHandoff.js'
+import { DOOR_RETRY_MS, WALK_FRAME_INTERVAL, WALK_SPEED } from '../systems/constants.js'
+import { makeMulberry32 } from '../systems/rng.js'
 import { validateMawHandoff } from './dashboardSnapshot.js'
 
 export const HISTORY_ACTIVITIES = ['ready', 'publication', 'work', 'delivery', 'result', 'rework', 'coordination', 'terminal']
@@ -17,9 +19,10 @@ const clamp = (n) => Math.max(0, Math.min(1, n))
 const ease = (n) => { const t = clamp(n); return t * t * (3 - 2 * t) }
 const fixedRouteRandom = () => 0.5
 export const HISTORY_MAX_STEP_MS = 60_000
+// All 50 supported roles may share the same meeting-room doorway.
+export const HISTORY_MAX_OPENING_MS = 240_000
 export const HISTORY_MAX_TOTAL_MS = 12_000_000
 export const HISTORY_MAX_STEPS = 200
-const HISTORY_WALK_SPEED = 60
 const HANDOFF_TALK_MS = 3000
 
 /** Malformed or older cues are neutral, never guessed from prose or snapshot deltas. */
@@ -129,11 +132,36 @@ function routeLength(path) {
   return path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0)
 }
 
-function segment(from, to, start_ms = 0, duration_ms = null) {
-  const path = route(from, to)
+const travelMs = (distance) => Math.ceil(distance / WALK_SPEED * 1000)
+
+function segment(from, to, start_ms = 0, duration_ms = null, path = route(from, to)) {
   const distance = routeLength(path)
-  return { path, distance, start_ms, end_ms: start_ms + (duration_ms ?? Math.ceil(distance / HISTORY_WALK_SPEED * 1000)),
+  return { path, distance, start_ms, end_ms: start_ms + (duration_ms ?? travelMs(distance)),
     ease: duration_ms !== null }
+}
+
+// Compile the same departure slots and whole-route door claims as live entry.
+// Replay owns display time, so a restart or seek samples these fixed journeys.
+function scheduleOpening(entries, stepId) {
+  const roster = Object.keys(entries).sort()
+  const seed = [...[stepId, ...roster].join('|')].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0)
+  const random = makeMulberry32(seed)
+  const departures = mawLaunchDelays(roster.length, random)
+  const order = roster.map((id, index) => [id, departures[index]]).sort((a, b) => a[1] - b[1])
+  const doorAvailable = new Map()
+  for (const [id, departure] of order) {
+    const entry = entries[id]
+    const journey = calculateJourney(entry.from, entry.base, { random })
+    const path = [entry.from, ...journey.waypoints, entry.base]
+    const available = Math.max(departure, ...journey.doorIds.map((door) => doorAvailable.get(door) ?? 0))
+    const start = departure + Math.ceil((available - departure) / DOOR_RETRY_MS) * DOOR_RETRY_MS
+    const walk = segment(entry.from, entry.base, start, null, path)
+    entry.segments = [walk]
+    entry.openingUntilMs = walk.end_ms
+    for (const { doorId, at } of journey.doorClear ?? []) {
+      doorAvailable.set(doorId, start + travelMs(routeLength(path.slice(0, at + 2))))
+    }
+  }
 }
 
 function plannedEntryPosition(entry, elapsed) {
@@ -163,6 +191,7 @@ function degradeHistoryPlan(plan, warnings) {
     entry.gesture = { behavior: 'idle', expression: 'normal' }
     entry.base = { ...entry.from }
     delete entry.terminalBase
+    delete entry.openingUntilMs
     entry.segments = [segment(entry.from, entry.from, 0, 4000)]
   }
 }
@@ -174,14 +203,15 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
   const plans = [], starts = [], warnings = new Set()
   let duration_ms = 0
   let workflowStarted = false
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     const cue = historyCue(step)
     const entries = {}
     const members = new Map((step.snapshot?.members || []).map((member) => [member.id, member]))
     const hasTaskActivity = ['publication', 'work', 'delivery', 'result', 'rework'].includes(cue?.activity)
     const hasActiveMember = [...members.values()].some((member) =>
       ['planning', 'working', 'awaiting-approval', 'blocked', 'done'].includes(member.status))
-    workflowStarted ||= !step.snapshot?.terminal && (hasTaskActivity || hasActiveMember)
+    const opensWorkflow = !workflowStarted && !step.snapshot?.terminal && (hasTaskActivity || hasActiveMember)
+    workflowStarted ||= opensWorkflow
     for (const [id, agent] of Object.entries(agents)) {
       const member = members.get(agent.maw?.key)
       if (!agent.mawMember || !member) continue
@@ -194,7 +224,10 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
         gesture: gesture(active ? cue : null, { ...agent, maw: { ...agent.maw, verdict: member.verdict } }),
         segments: [segment(from, base)] }
     }
-    const plan = { step_id: step.id, stage: historyStage(step), cue, entries, compiled: true,
+    if (opensWorkflow) scheduleOpening(entries, step.id)
+    const remaining = HISTORY_MAX_TOTAL_MS - duration_ms - (steps.length - index - 1) * 4000
+    const maxStepMs = Math.min(remaining, opensWorkflow ? HISTORY_MAX_OPENING_MS : HISTORY_MAX_STEP_MS)
+    const plan = { step_id: step.id, stage: historyStage(step), cue, entries, compiled: true, opening: opensWorkflow,
       duration_ms: Math.max(4000, ...Object.values(entries).map((entry) => entry.segments[0].end_ms)), handoff: null }
     if (step.cue?.handoff && !cue) warnings.add('history-animation-incomplete')
     if (cue?.handoff) {
@@ -203,18 +236,19 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
       const receiverSeat = agents[recipient]?.maw?.workSeat
       const approach = handoffApproachPoint(receiverSeat)
       if (sender && recipient && point(approach)) {
-        const senderOut = segment(entries[sender].from, approach)
-        const recipientOut = segment(entries[recipient].from, receiverSeat)
+        const openingEnd = opensWorkflow ? plan.duration_ms : 0
+        const senderOut = segment(opensWorkflow ? entries[sender].base : entries[sender].from, approach, openingEnd)
+        const recipientOut = segment(opensWorkflow ? entries[recipient].base : entries[recipient].from, receiverSeat, openingEnd)
         const talk_start_ms = Math.max(senderOut.end_ms, recipientOut.end_ms)
         const talk_end_ms = talk_start_ms + HANDOFF_TALK_MS
         const senderBack = segment(approach, entries[sender].base, talk_end_ms)
         const recipientBack = segment(receiverSeat, entries[recipient].base, talk_end_ms)
         const plannedDuration = Math.max(4000, senderBack.end_ms, recipientBack.end_ms,
           ...Object.entries(entries).filter(([id]) => id !== sender && id !== recipient).map(([, entry]) => entry.segments[0].end_ms))
-        if (Number.isSafeInteger(plannedDuration) && plannedDuration <= HISTORY_MAX_STEP_MS
-          && duration_ms + plannedDuration <= HISTORY_MAX_TOTAL_MS) {
-          entries[sender].segments = [senderOut, senderBack]
-          entries[recipient].segments = [recipientOut, recipientBack]
+        if (Number.isSafeInteger(plannedDuration) && plannedDuration <= maxStepMs
+          && plannedDuration - openingEnd <= HISTORY_MAX_STEP_MS) {
+          entries[sender].segments = [...(opensWorkflow ? entries[sender].segments : []), senderOut, senderBack]
+          entries[recipient].segments = [...(opensWorkflow ? entries[recipient].segments : []), recipientOut, recipientBack]
           plan.duration_ms = plannedDuration
           plan.handoff = { sender, recipient, talk_start_ms, talk_end_ms }
         } else warnings.add('history-animation-incomplete')
@@ -224,16 +258,18 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
         // No truncated path or accelerated conversation implies a false handoff.
         plan.stage = '记录回顾 · 交接动画不可用'
         plan.cue = null
-        plan.duration_ms = 4000
+        if (!opensWorkflow) plan.duration_ms = 4000
         for (const entry of Object.values(entries)) {
           entry.active = false; entry.related = false
           entry.gesture = { behavior: 'idle', expression: 'normal' }
-          entry.base = { ...entry.from }
-          entry.segments = [segment(entry.from, entry.from, 0, 4000)]
+          if (!opensWorkflow) {
+            entry.base = { ...entry.from }
+            entry.segments = [segment(entry.from, entry.from, 0, 4000)]
+          }
         }
       }
     }
-    if (plan.duration_ms > HISTORY_MAX_STEP_MS || duration_ms + plan.duration_ms > HISTORY_MAX_TOTAL_MS) {
+    if (plan.duration_ms > maxStepMs) {
       degradeHistoryPlan(plan, warnings)
     }
     if (step === steps.at(-1) && finalSnapshot?.terminal) {
@@ -253,7 +289,8 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
       plan.duration_ms = terminal_end_ms
       plan.finalSnapshot = finalSnapshot
     }
-    if (plan.duration_ms > HISTORY_MAX_STEP_MS || duration_ms + plan.duration_ms > HISTORY_MAX_TOTAL_MS) {
+    if (plan.duration_ms > maxStepMs
+      || (plan.terminal_start_ms !== undefined && plan.duration_ms - plan.terminal_start_ms > HISTORY_MAX_STEP_MS)) {
       degradeHistoryPlan(plan, warnings)
     }
     starts.push(duration_ms)
@@ -285,11 +322,14 @@ function sampleCompiledPresentation(plan, progress) {
     const isMoving = locating
       ? progress.transition_elapsed_ms < 500 && routeLength(entry.seekPath) > 1
       : !plan.terminal && sample.moving
-    const gesture = plan.terminal || returningToTerminal ? { behavior: 'idle', expression: 'normal' }
+    const opening = elapsed < entry.openingUntilMs
+    const gesture = plan.terminal || returningToTerminal || opening ? { behavior: 'idle', expression: 'normal' }
       : talking && participant && !locating ? { behavior: 'chat', expression: entry.gesture.expression } : entry.gesture
     agents[id] = { ...gesture, position, active: !plan.terminal && entry.active, related: !plan.terminal && entry.related,
       isMoving, facing, frame: Math.floor(elapsed / 150) % 4,
-      walkFrame: Math.floor((locating ? progress.transition_elapsed_ms : elapsed) / 150) % 4 }
+      walkFrame: opening && !locating
+        ? Math.floor(Math.max(0, elapsed - entry.segments[0].start_ms) / WALK_FRAME_INTERVAL) % 2
+        : Math.floor((locating ? progress.transition_elapsed_ms : elapsed) / 150) % 4 }
   }
   const links = talking && !progress.locating ? [{ from: agents[plan.handoff.sender].position, to: agents[plan.handoff.recipient].position }] : []
   return { step_id: plan.step_id, stage: plan.stage, agents, links }

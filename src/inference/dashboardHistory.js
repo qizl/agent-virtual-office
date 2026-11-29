@@ -1,10 +1,9 @@
 import { validateDashboardSnapshot } from './dashboardSnapshot.js'
+import { HISTORY_MAX_OPENING_MS, HISTORY_MAX_STEP_MS, HISTORY_MAX_TOTAL_MS } from './dashboardHistoryChoreography.js'
 
 export const HISTORY_STEP_MS = 4000
 export const HISTORY_SEEK_MS = 500
 const STEP_MS = HISTORY_STEP_MS
-const MAX_STEP_MS = 60_000
-const MAX_TIMELINE_MS = 12_000_000
 const TICK_MS = 50
 const REQUEST_TIMEOUT_MS = 10_000
 const MAX_HISTORY_BYTES = 1024 * 1024
@@ -126,11 +125,13 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     const compiled = prepareTimeline(steps, history)
     if (!compiled || !Array.isArray(compiled.plans) || !Array.isArray(compiled.starts)
       || compiled.plans.length !== steps.length || compiled.starts.length !== steps.length
-      || !Number.isSafeInteger(compiled.duration_ms) || compiled.duration_ms > MAX_TIMELINE_MS) throw new Error('history-timeline-invalid')
+      || !Number.isSafeInteger(compiled.duration_ms) || compiled.duration_ms > HISTORY_MAX_TOTAL_MS) throw new Error('history-timeline-invalid')
     let accumulated = 0
     for (let i = 0; i < steps.length; i += 1) {
-      const ms = compiled.plans[i]?.duration_ms ?? STEP_MS
-      if (compiled.starts[i] !== accumulated || !Number.isSafeInteger(ms) || ms < STEP_MS || ms > MAX_STEP_MS) throw new Error('history-timeline-invalid')
+      const plan = compiled.plans[i]
+      const ms = plan?.duration_ms ?? STEP_MS
+      const maxStep = plan?.opening ? HISTORY_MAX_OPENING_MS : HISTORY_MAX_STEP_MS
+      if (compiled.starts[i] !== accumulated || !Number.isSafeInteger(ms) || ms < STEP_MS || ms > maxStep) throw new Error('history-timeline-invalid')
       accumulated += ms
     }
     if (accumulated !== compiled.duration_ms) throw new Error('history-timeline-invalid')
