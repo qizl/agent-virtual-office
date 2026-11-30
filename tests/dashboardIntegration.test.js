@@ -365,6 +365,88 @@ describe('Dashboard fixed binding and lifecycle', () => {
     }
   })
 
+  it.each(['history playback', 'task replacement'])('cancels a live terminal notice sequence on %s', async (transition) => {
+    const replacement = { ...config, task: 'replacement' }
+    const members = [
+      { id: 'member1', role: 'executor', status: 'working' },
+      { id: 'manager1', role: 'manager', status: 'working' },
+    ]
+    const events = Array.from({ length: 5 }, (_, index) => ({
+      result_id: `result-${index + 1}`, duty_id: `duty-${index + 1}`,
+      sender_member_id: 'member1', recipient_member_id: 'manager1',
+      submitted_at: new Date(10_500 + index).toISOString(),
+      consumed_at: new Date(11_000 + index).toISOString(),
+    }))
+    const roleHandoffs = { version: 1, coverage: 'complete', active_duty_ids: events.map((event) => event.duty_id) }
+    const running = envelope(1, { execution_state: 'started', members, sampled_at: 10_000,
+      role_handoffs: { ...roleHandoffs, events: [] } })
+    const finalFacts = { execution_state: 'started', terminal: 'completed', sampled_at: 12_000,
+      members: members.map((member) => ({ ...member, status: 'done' })) }
+    const completed = envelope(2, { ...finalFacts, role_handoffs: { ...roleHandoffs, events } })
+    const recorded = envelope(2, finalFacts).snapshot
+    const history = { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+      terminal: 'completed', eligible: true, complete: true, warnings: [],
+      steps: [{ id: 'final', kind: 'final-snapshot', label: 'Recorded completion', recorded_at: null,
+        source_refs: ['workflow.json'], snapshot: recorded }], final_snapshot: recorded }
+
+    const origin = 'http://localhost'
+    const messageListeners = new Set()
+    const parent = { postMessage: vi.fn() }
+    vi.stubGlobal('window', { location: { origin }, parent,
+      addEventListener(type, callback) { if (type === 'message') messageListeners.add(callback) },
+      removeEventListener(type, callback) { if (type === 'message') messageListeners.delete(callback) } })
+    let first = true
+    const fetchMock = vi.fn(async (url) => {
+      if (url.startsWith('/api/visualization/history?')) return reply({ ok: true, data: history })
+      if (url.includes('task=replacement')) return reply({ ok: true, data: envelope(1, {
+        execution_state: 'started', sampled_at: 12_000, members: [{ ...members[0], id: 'replacement-member' }],
+      }) })
+      const frame = first ? running : completed
+      first = false
+      return reply({ ok: true, data: frame })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    useOfficeStore.setState({ reducedMotion: true })
+    const visibleIds = (state = useOfficeStore.getState()) =>
+      [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean).map((event) => event.result_id)
+    cleanup = startDashboardIntegration(useOfficeStore, config)
+    try {
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(useOfficeStore.getState().mawMeta.terminal).toBe('completed')
+      expect(useOfficeStore.getState().dashboardHistory.state).toBe('live')
+      // This older result would not appear in the three most recent facts.
+      expect(visibleIds()).toContain(events[0].result_id)
+
+      if (transition === 'history playback') {
+        for (const receive of messageListeners) receive({ origin, source: parent, data: {
+          schema: 'avo.dashboard.history-command/1', project: config.project, task: config.task, command: 'toggle',
+        } })
+      } else {
+        cleanup()
+        cleanup = startDashboardIntegration(useOfficeStore, replacement)
+      }
+      await vi.advanceTimersByTimeAsync(0)
+      expect(visibleIds()).toEqual([])
+      const lateNotices = []
+      const unsubscribe = useOfficeStore.subscribe((state) => lateNotices.push(...visibleIds(state)))
+      try {
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(lateNotices).toEqual([])
+        if (transition === 'history playback') {
+          expect(useOfficeStore.getState().dashboardHistory.state).toBe('ended')
+          expect(useOfficeStore.getState().mawMeta.dashboard_history).toBe(true)
+        } else {
+          expect(Object.keys(useOfficeStore.getState().agents)).toEqual(['replacement-member~executor'])
+          expect(useOfficeStore.getState().dashboardHistory.state).toBe('live')
+        }
+      } finally {
+        unsubscribe()
+      }
+    } finally {
+      useOfficeStore.setState({ reducedMotion: false })
+    }
+  })
+
   it.each([
     ['a failed request', reply({ ok: false, error: { code: 'read-failed' } }, 503)],
     ['an invalid snapshot', reply({ ok: true, data: envelope(1, { schema: 'invalid' }) })],

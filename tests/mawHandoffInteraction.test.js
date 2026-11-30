@@ -419,6 +419,89 @@ describe('role-file result handoffs', () => {
     }
   })
 
+  it.each([
+    { reducedMotion: false, stopped: false, expectedWalks: ['executor-8'] },
+    { reducedMotion: true, stopped: false, expectedWalks: [] },
+    { reducedMotion: false, stopped: true, expectedWalks: [] },
+  ])('shows all terminal results across repeated samples (reduced motion: $reducedMotion, stopped: $stopped)', async ({
+    reducedMotion, stopped, expectedWalks,
+  }) => {
+    const { members, events, dutyIds } = burst()
+    const finalMembers = members.map((member) => ({ ...member, status: 'done', terminate: stopped ? 'confirmed' : null }))
+    const received = events.map((event) => ({ ...event, consumed_at: new Date(2900).toISOString() }))
+    const visible = new Set()
+    const walks = []
+    const unsubscribe = useOfficeStore.subscribe((state, previous) => {
+      const markers = [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      for (const marker of markers) {
+        expect(marker.phase).toBe('consumed')
+        visible.add(marker.result_id)
+      }
+      expect(markers.length).toBeLessThanOrEqual(3)
+      expect(new Set(markers.map((marker) => marker.result_id)).size).toBe(markers.length)
+      for (const agent of Object.values(state.agents)) {
+        if (agent.maw?.role === 'executor' && agent.behavior === 'chat' && previous.agents[agent.id]?.behavior !== 'chat') {
+          walks.push(agent.maw.key)
+        }
+      }
+    })
+    try {
+      useOfficeStore.setState({ reducedMotion })
+      apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+      for (let seq = 3; seq < 15; seq += 1) {
+        apply(seq, { members: finalMembers, terminal: 'completed', roleHandoffs: windowFor(received, dutyIds) })
+        expect(useOfficeStore.getState().mawMeta.terminal).toBe('completed')
+        expect(Object.values(useOfficeStore.getState().agents).every((agent) => agent.status === 'done')).toBe(true)
+        await vi.advanceTimersByTimeAsync(2000)
+      }
+      expect([...visible].sort()).toEqual(received.map((result) => result.result_id).sort())
+      expect(walks).toEqual(expectedWalks)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('shows a newly observed result on later terminal polls without launching another walk', async () => {
+    const { members, events, dutyIds } = burst()
+    const terminal = 'completed'
+    const received = { ...events[0], consumed_at: new Date(2900).toISOString() }
+    const later = { ...events[1], submitted_at: new Date(3500).toISOString(), consumed_at: new Date(3700).toISOString() }
+    apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+    apply(3, { members, terminal, roleHandoffs: windowFor([received], dutyIds) })
+    await vi.advanceTimersByTimeAsync(5000)
+    apply(4, { members, terminal, roleHandoffs: windowFor([later, received], dutyIds) })
+    await vi.advanceTimersByTimeAsync(1000)
+    const state = useOfficeStore.getState()
+    expect(state.mawHandoffMarker).toMatchObject({ result_id: later.result_id, phase: 'consumed' })
+    expect(state.agents['executor-2~executor'].inGroupEvent).toBe(false)
+    expect(state.agents['manager-one~manager'].behavior).not.toBe('chat')
+  })
+
+  it('treats initial and reconnected terminal windows as current facts without replay', async () => {
+    const { members, events, dutyIds } = burst()
+    const received = events.map((event) => ({ ...event, consumed_at: new Date(2900).toISOString() }))
+    const finalFrame = { members: members.map((member) => ({ ...member, status: 'done' })),
+      terminal: 'completed', roleHandoffs: windowFor(received, dutyIds) }
+    apply(3, finalFrame)
+    const markers = () => {
+      const state = useOfficeStore.getState()
+      return [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean).map((marker) => marker.result_id)
+    }
+    const baseline = markers()
+    expect(baseline).toHaveLength(3)
+    apply(4, finalFrame)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(markers()).toEqual(baseline)
+    useOfficeStore.getState().freezeMawSnapshot()
+    expect(markers()).toEqual([])
+    useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq: 5, dashboard_hydration: 1, dashboard_recovery: 1,
+      snapshot: snapshot({ seq: 5, ...finalFrame }) })
+    apply(6, finalFrame)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(markers()).toEqual(baseline)
+    expect(Object.values(useOfficeStore.getState().agents).some((agent) => agent.behavior === 'chat')).toBe(false)
+  })
+
   it('shows a reduced-motion burst without walks and cancels the sequence on reconnect', async () => {
     const { members, events, dutyIds } = burst()
     const displayedIds = () => {
