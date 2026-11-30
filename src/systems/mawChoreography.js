@@ -441,6 +441,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   let roleSampledAt = null
   let previousRoleWindowComplete = false
   const recentRoleResults = new Map()
+  const shownLiveRolePhases = new Map()
   const pendingRoleNotices = new Set()
   let visibleRoleNotices = []
   let roleNoticeTimer = null
@@ -703,9 +704,10 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const activeResult = active && recentRoleResults.get(active.result.result_id)
     const notices = visibleRoleNotices.map((id) => recentRoleResults.get(id)).filter(Boolean)
     const ordered = [...new Set([activeResult, ...notices, ...recent].filter(Boolean))]
-    const markers = ordered.slice(0, 3).map((result) => ({
-      ...result, phase: result.consumed_at ? 'consumed' : 'submitted',
-    }))
+    const markers = ordered.slice(0, 3).map((result) => ({ ...result, phase: roleResultPhase(result) }))
+    for (const { result_id, phase } of markers) {
+      if (shownLiveRolePhases.has(result_id)) shownLiveRolePhases.set(result_id, phase)
+    }
     const [marker = null, ...fallbacks] = markers
     const state = store.getState()
     const previous = [state.mawHandoffMarker, ...(state.mawHandoffFallbacks ?? [])].filter(Boolean)
@@ -714,8 +716,24 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     mutateHandoff(() => store.setState({ mawHandoffMarker: marker, mawHandoffFallbacks: fallbacks }))
   }
 
+  function roleResultPhase(result) {
+    return result.consumed_at ? 'consumed' : 'submitted'
+  }
+
+  function owesRoleNotice(result) {
+    const id = result.result_id
+    return shownLiveRolePhases.has(id) && shownLiveRolePhases.get(id) !== roleResultPhase(result)
+  }
+
   function showNextRoleNotices() {
-    if (torn || roleNoticeTimer !== null || !pendingRoleNotices.size) return
+    if (torn || roleNoticeTimer !== null) return
+    if (store.getState().mawMeta?.terminal != null) {
+      for (const id of pendingRoleNotices) {
+        const result = recentRoleResults.get(id)
+        if (!result || !owesRoleNotice(result)) pendingRoleNotices.delete(id)
+      }
+    }
+    if (!pendingRoleNotices.size) return
     // Reserve the animation marker. The other slots give each expired result
     // a readable interval even when newer facts keep arriving.
     visibleRoleNotices = [...pendingRoleNotices].slice(0, HANDOVER_NOTICE_SLOTS)
@@ -735,6 +753,12 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     visibleRoleNotices = []
   }
 
+  function forgetRoleResult(id) {
+    recentRoleResults.delete(id)
+    shownLiveRolePhases.delete(id)
+    pendingRoleNotices.delete(id)
+  }
+
   function observeRoleHandoffs(state, { baseline = false, allowTerminalMotion = false } = {}) {
     const meta = state.mawMeta
     if (state.integration !== 'dashboard' || meta === lastRoleSnapshot) return
@@ -745,6 +769,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       roleSampledAt = null
       previousRoleWindowComplete = false
       recentRoleResults.clear()
+      shownLiveRolePhases.clear()
       for (const [id, item] of queuedHandoffs) if (item.recorded) queuedHandoffs.delete(id)
       for (const item of [...activeHandoffs.values()]) {
         if (item.recorded) releaseHandoff(item, { stop: true, rephase: true })
@@ -759,29 +784,24 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const windowResults = new Set(window.events.map((result) => result.result_id))
     const hasCurrentDuty = (result) => activeDuties ? activeDuties.has(result.duty_id)
       : window.coverage !== 'complete' || windowResults.has(result.result_id)
+    const canShowNotice = (result) => agentsByKey.has(result.sender_member_id)
+      && agentsByKey.get(result.recipient_member_id)?.maw.role === 'manager' && hasCurrentDuty(result)
     const canInteract = (result) => {
       const sender = agentsByKey.get(result.sender_member_id)
       const recipient = agentsByKey.get(result.recipient_member_id)
-      return sender && !sender.maw.terminate && recipient?.maw.role === 'manager' && !recipient.maw.terminate
-        && hasCurrentDuty(result)
+      return canShowNotice(result) && !sender.maw.terminate && !recipient.maw.terminate
     }
-    const canShowNotice = (result) => meta.terminal != null
-      ? agentsByKey.has(result.sender_member_id) && agentsByKey.has(result.recipient_member_id)
-      : canInteract(result)
     const conflicts = new Set(window.events.filter((result) => roleResultKeys.has(result.result_id)
       && roleResultKeys.get(result.result_id) !== roleResultKey(result)).map((result) => result.result_id))
     if (baseline) {
       clearRoleNotices()
       recentRoleResults.clear()
+      shownLiveRolePhases.clear()
     }
     for (const [id, result] of recentRoleResults) {
-      if (!hasCurrentDuty(result) || conflicts.has(id)) recentRoleResults.delete(id)
-      if (!recentRoleResults.has(id) || !canShowNotice(result)) pendingRoleNotices.delete(id)
+      if (!canShowNotice(result) || conflicts.has(id)) forgetRoleResult(id)
     }
-    visibleRoleNotices = visibleRoleNotices.filter((id) => {
-      const result = recentRoleResults.get(id)
-      return result && canShowNotice(result)
-    })
+    visibleRoleNotices = visibleRoleNotices.filter((id) => recentRoleResults.has(id))
     for (const item of [...queuedHandoffs.values(), ...activeHandoffs.values()]) {
       if (!item.recorded) continue
       if (canInteract(item.result) && !conflicts.has(item.result.result_id)
@@ -794,7 +814,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const previousComplete = previousRoleWindowComplete
     roleSampledAt = Math.max(sampleTime ?? 0, meta.sampled_at)
     previousRoleWindowComplete = window.coverage === 'complete' && conflicts.size === 0
-    const eligible = window.events.filter((result) => hasCurrentDuty(result) && !conflicts.has(result.result_id))
+    const eligible = window.events.filter((result) => canShowNotice(result) && !conflicts.has(result.result_id))
       .sort((a, b) => compareRoleResultTime(a.submitted_at, b.submitted_at) || a.result_id.localeCompare(b.result_id))
     const pending = []
     for (const result of eligible) {
@@ -806,24 +826,30 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       // stamp. After clipping, a result needs positive proof of recency.
       if (!isNew || baseline || sampleTime === null
         || (!previousComplete && recordedTimeMicros(result.submitted_at) <= BigInt(sampleTime) * 1000n + 999n)) continue
-      if (state.reducedMotion || !canInteract(result)) pendingRoleNotices.add(result.result_id)
-      else pending.push(result)
+      shownLiveRolePhases.set(result.result_id, null)
+      if (!state.reducedMotion && canInteract(result)) pending.push(result)
+      else if (meta.terminal == null) pendingRoleNotices.add(result.result_id)
     }
     if (meta.terminal != null) {
       // An ongoing interaction may finish across completion. Otherwise only
       // the newest result from the terminal transition can start a walk.
       const finalMotion = allowTerminalMotion && !activeHandoffs.size ? pending.pop() : null
-      for (const result of pending) pendingRoleNotices.add(result.result_id)
+      // The latest receipt can owe a notice even when its submission was
+      // already visible or its walk was discarded at completion.
+      for (const [id, result] of recentRoleResults) {
+        if (owesRoleNotice(result) && id !== finalMotion?.result_id
+          && !activeHandoffs.has('role:' + id) && !visibleRoleNotices.includes(id)) pendingRoleNotices.add(id)
+      }
       pending.length = 0
       if (finalMotion) pending.push(finalMotion)
     }
-    publishRoleMarker()
+    if (baseline) publishRoleMarker()
     // Keep the current transport window, plus older results that still owe feedback.
     for (const id of recentRoleResults.keys()) {
       if (recentRoleResults.size <= 16) break
       if (activeHandoffs.has(`role:${id}`) || queuedHandoffs.has(`role:${id}`)
         || pendingRoleNotices.has(id) || visibleRoleNotices.includes(id)) continue
-      if (!eligible.some((result) => result.result_id === id)) recentRoleResults.delete(id)
+      if (!eligible.some((result) => result.result_id === id)) forgetRoleResult(id)
     }
     for (const result of pending) {
       const sender = agentsByKey.get(result.sender_member_id)
@@ -855,7 +881,6 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   function releaseHandoff(item, { stop = false, rephase = false } = {}) {
     if (activeHandoffs.get(item.edge.id) !== item) return
     activeHandoffs.delete(item.edge.id)
-    if (item.recorded) publishRoleMarker()
     const ids = [item.senderId, item.recipientId]
     for (const id of ids) {
       if (handoffParticipants.get(id) === item.edge.id) handoffParticipants.delete(id)
@@ -878,7 +903,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
 
   function clearFactualHandoffs({ stop = false, restore = true, keepRecorded = false } = {}) {
     queuedHandoffs.clear()
-    clearRoleNotices()
+    if (!keepRecorded) clearRoleNotices()
     if (restore) {
       for (const item of [...activeHandoffs.values()]) {
         if (!keepRecorded || !item.recorded) releaseHandoff(item, { stop })
@@ -948,7 +973,6 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       return
     }
     activeHandoffs.set(item.edge.id, item)
-    if (item.recorded) publishRoleMarker()
     for (const id of [item.senderId, item.recipientId]) {
       handoffParticipants.set(id, item.edge.id)
       pendingEnter.delete(id)
@@ -1294,7 +1318,8 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const quality = s.mawMeta?.quality ?? null
     const terminal = s.mawMeta?.terminal != null
     const enteringStale = quality === 'stale' && lastSeenQuality !== 'stale'
-    const enteringTerminal = terminal !== lastSeenTerminal
+    const terminalChanged = terminal !== lastSeenTerminal
+    const enteringTerminal = terminal && terminalChanged
     // CR-11 standby: while a workflow is ACTIVE and not terminal, members with
     // no task stand by at their WORK seats (waiting for assignments) instead of
     // the meeting room. The POST flip is evaluated only on a LIVE channel — a
@@ -1306,7 +1331,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     if (quality !== 'stale') prevPostDesk = postIsDeskNow
     if (quality !== lastSeenQuality) lastSeenQuality = quality
     lastSeenTerminal = terminal
-    if (enteringStale || enteringTerminal) {
+    if (enteringStale || terminalChanged) {
       openingMembers.clear()
       // A generation boundary reaps EVERYTHING the old generation still owned:
       // walk locks, the queue's busy flag and pending items, the handover
@@ -1318,6 +1343,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
         roleSampledAt = null
         previousRoleWindowComplete = false
         recentRoleResults.clear()
+        shownLiveRolePhases.clear()
         publishRoleMarker()
       }
       choreoEpoch += 1

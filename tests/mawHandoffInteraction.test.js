@@ -381,6 +381,12 @@ describe('role-file result handoffs', () => {
     return { members, events, dutyIds: events.map((event) => event.duty_id) }
   }
 
+  function shownRolePhases() {
+    const state = useOfficeStore.getState()
+    return Object.fromEntries([state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      .map((marker) => [marker.result_id, marker.phase]))
+  }
+
   it('renders a bounded marker for all eight results when a shared manager outlasts the queue deadline', async () => {
     const { members, events, dutyIds } = burst()
     const observed = new Map()
@@ -459,6 +465,72 @@ describe('role-file result handoffs', () => {
     } finally {
       unsubscribe()
     }
+  })
+
+  it('carries all eight live submissions into terminal receipt feedback with one conversation', async () => {
+    const { members, events, dutyIds } = burst()
+    const received = events.map((result) => ({ ...result, consumed_at: new Date(2900).toISOString() }))
+    const finalFrame = { members: members.map((member) => ({ ...member, status: 'done' })),
+      terminal: 'completed', roleHandoffs: windowFor(received, dutyIds) }
+    apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+    apply(3, { members, roleHandoffs: windowFor(events, dutyIds) })
+    expect(shownRolePhases()).toEqual({ 'result-1': 'submitted', 'result-8': 'submitted', 'result-7': 'submitted' })
+    const chats = []
+    const unsubscribe = useOfficeStore.subscribe((state, previous) => {
+      for (const event of events) {
+        const id = event.sender_member_id + '~executor'
+        if (state.agents[id]?.behavior === 'chat' && previous.agents[id]?.behavior !== 'chat') chats.push(event.result_id)
+      }
+    })
+    try {
+      const observed = {}
+      for (let seq = 4; seq < 16; seq += 1) {
+        apply(seq, finalFrame)
+        expect(Object.values(useOfficeStore.getState().agents).map((agent) => agent.status)).toEqual(Array(9).fill('done'))
+        const phases = shownRolePhases()
+        expect(Object.keys(phases).length).toBeLessThanOrEqual(3)
+        Object.assign(observed, phases)
+        await vi.advanceTimersByTimeAsync(2000)
+      }
+      expect(observed).toEqual(Object.fromEntries(events.map((event) => [event.result_id, 'consumed'])))
+      expect(chats).toEqual(['result-1'])
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('advances visible and waiting phases at completion while discarding invalid duties and duplicate feedback', async () => {
+    const { members, events, dutyIds } = burst()
+    const received = (index, time) => ({ ...events[index - 1], consumed_at: new Date(time).toISOString() })
+    const previousReceipt = received(1, 2700)
+    const previouslyVisibleFallback = received(8, 2800)
+    const live = [previousReceipt, ...events.slice(1, 6), previouslyVisibleFallback]
+    const completed = [
+      previousReceipt, received(2, 2902), received(3, 2903), received(4, 2904), events[4],
+      received(6, 2906), received(7, 2990), previouslyVisibleFallback,
+    ]
+    const finalFrame = { members: members.map((member) => ({ ...member, status: 'done' })),
+      terminal: 'completed', roleHandoffs: windowFor(completed, dutyIds.filter((id) => id !== events[5].duty_id)) }
+    useOfficeStore.setState({ reducedMotion: true })
+    apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+    apply(3, { members, roleHandoffs: windowFor(live, dutyIds) })
+    expect(shownRolePhases()).toEqual({ 'result-1': 'consumed', 'result-2': 'submitted', 'result-8': 'consumed' })
+    await vi.advanceTimersByTimeAsync(500)
+    apply(4, finalFrame)
+    expect(shownRolePhases()).toEqual({ 'result-1': 'consumed', 'result-2': 'consumed', 'result-7': 'consumed' })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(shownRolePhases()).toEqual({ 'result-3': 'consumed', 'result-4': 'consumed', 'result-7': 'consumed' })
+    apply(5, finalFrame)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(shownRolePhases()).toEqual({ 'result-5': 'submitted', 'result-7': 'consumed', 'result-4': 'consumed' })
+    apply(6, finalFrame)
+    await vi.advanceTimersByTimeAsync(2000)
+    const latest = { 'result-7': 'consumed', 'result-4': 'consumed', 'result-3': 'consumed' }
+    expect(shownRolePhases()).toEqual(latest)
+    apply(7, finalFrame)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(shownRolePhases()).toEqual(latest)
+    expect(Object.values(useOfficeStore.getState().agents).some((agent) => agent.behavior === 'chat')).toBe(false)
   })
 
   it('shows a newly observed result on later terminal polls without launching another walk', async () => {
