@@ -35,3 +35,30 @@ describe('Dashboard scene viewport paint', () => {
     }
   })
 })
+
+describe('Dashboard result markers', () => {
+  const marker = (result_id, phase) => ({ result_id, phase })
+  const phases = (html) => Array.from(html.matchAll(/data-maw-handoff-phase="([^"]+)"/g), ([, phase]) => phase)
+
+  it('keeps the primary and at most two distinct fallback results visible', () => {
+    const primary = marker('primary', 'submitted')
+    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', rosterMode: false, agents: {}, mawMeta: {},
+      mawHandoffMarker: primary,
+      mawHandoffFallbacks: [primary, marker('second', 'consumed'), marker('third', 'blocked'), marker('fourth', 'consumed')],
+    })
+    const html = renderToStaticMarkup(<PixelOffice />)
+    expect(phases(html)).toEqual(['submitted', 'consumed', 'blocked'])
+    expect(html).toContain('role="status" aria-live="polite"')
+    useOfficeStore.setState({ mawMeta: { quality: 'stale' } })
+    expect(phases(renderToStaticMarkup(<PixelOffice />))).toEqual([])
+  })
+
+  it('shows only the replay step result when replay owns the scene', () => {
+    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', rosterMode: false, agents: {},
+      mawMeta: { dashboard_history: true }, mawHandoffMarker: marker('primary', 'submitted'),
+      mawHandoffFallbacks: [marker('second', 'submitted')],
+      dashboardHistoryPresentation: { role_handoff: { result_id: 'history', consumed_at: '2026-11-30T12:00:00Z' } },
+    })
+    expect(phases(renderToStaticMarkup(<PixelOffice />))).toEqual(['consumed'])
+  })
+})

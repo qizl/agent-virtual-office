@@ -6,6 +6,7 @@ import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
 import { buildAgentInspectorMeta, inspectorTaskLabel, placeInspector, stateDurationLabel } from './agentInspectorModel'
 import { CARD } from '../systems/officePalette'
 import { findInspectorOpener, focusElement, restoreInspectorFocus } from './inspectorFocus'
+import { fitBubbleText } from './BehaviorBubble.jsx'
 
 // POINT 2 follow-up: the inspector counter-scales so its small detail fonts (8–9px) stay readable
 // at ANY office scale. Only ONE inspector is ever open and it is clamped inside the viewBox, so it
@@ -29,9 +30,12 @@ const statusEmoji = {
 }
 
 export default function AgentInspector() {
-  useLocale()
+  const locale = useLocale()
   const selectedAgent = useOfficeStore((s) => s.selectedAgent)
   const agent = useOfficeStore((s) => s.selectedAgent ? s.agents[s.selectedAgent] : null)
+  const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
+  const stale = useOfficeStore((s) => s.integration === 'dashboard'
+    && (s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale)))
   const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history
     ? s.dashboardHistoryPresentation?.agents?.[s.selectedAgent]?.position : undefined)
   const ext = useOfficeStore((s) => s.selectedAgent ? s.externalStatus[s.selectedAgent] : null)
@@ -93,13 +97,14 @@ export default function AgentInspector() {
 
   if (!selectedAgent || !agent) return null
 
-  const name = charName(selectedAgent)
+  const name = charName(selectedAgent, dashboard ? agent.maw : null)
   const status = agent.status || 'idle'
   const statusLabel = t(`statusLabels.${status}`, status)
   // AVO-169: inline "how long" for the actionable waiting states (honest, real changedAt, ≥30s only).
   const stateSince = stateDurationLabel(status, ext?.changedAt, now)
   const currentBehavior = behaviorLabel(agent.behavior)
-  const task = inspectorTaskLabel(ext)
+  const dutyFacts = dashboard ? agent.maw?.duty_facts : null
+  const task = dutyFacts ? null : inspectorTaskLabel(ext)
   const color = agent.color || '#888'
   const detailRows = [
     {
@@ -123,15 +128,30 @@ export default function AgentInspector() {
 
   const detailsStartY = task ? 94 : 78
   const activityRows = Math.min(recentActivities.length, 3)
-  let contentBottomY = task ? 78 : 62
-  if (detailRows.length > 0) {
+  let contentBottomY = dutyFacts ? 45 : task ? 78 : 62
+  if (!dutyFacts && detailRows.length > 0) {
     contentBottomY = detailsStartY + (detailRows.length - 1) * 14
   }
   const activityDividerY = contentBottomY + 8
   const activityStartY = activityDividerY + 12
-  if (activityRows > 0) {
+  if (!dutyFacts && activityRows > 0) {
     contentBottomY = activityStartY + (activityRows - 1) * 13
   }
+  const dutyRows = []
+  if (stale) dutyRows.push({ label: t('maw.staleInspector', 'Last recorded snapshot · stale'), kind: 'stale' })
+  if (dutyFacts) {
+    const label = agent.maw.role === 'manager'
+      ? t('maw.pendingDuties', 'Awaiting receipt')
+      : t('maw.currentDuties', 'Current duties')
+    dutyRows.push({ label: `${label} (${dutyFacts.total})`, kind: 'heading' })
+    for (const item of dutyFacts.items) dutyRows.push(...dutyDetailRows(item, locale))
+    if (dutyFacts.recent) {
+      dutyRows.push({ label: t('maw.recentResult', 'Recent result'), kind: 'heading' })
+      dutyRows.push(...dutyDetailRows(dutyFacts.recent, locale))
+    }
+  }
+  const dutyStartY = contentBottomY + 17
+  if (dutyRows.length > 0) contentBottomY = dutyStartY + (dutyRows.length - 1) * 12
 
   // Panel dimensions — expand for metadata and activity rows
   const W = 200, H = contentBottomY + 16
@@ -193,9 +213,11 @@ export default function AgentInspector() {
         </text>
 
         {/* Current behavior */}
-        <text x={10} y={62} fontSize={CARD.type.body} fontFamily={CARD.font} fill={CARD.mutedInk}>
-          {currentBehavior}
-        </text>
+        {!dutyFacts && (
+          <text x={10} y={62} fontSize={CARD.type.body} fontFamily={CARD.font} fill={CARD.mutedInk}>
+            {currentBehavior}
+          </text>
+        )}
 
         {/* External task label (if any) */}
         {task && (
@@ -205,7 +227,7 @@ export default function AgentInspector() {
         )}
 
         {/* Summary details */}
-        {detailRows.length > 0 && (
+        {!dutyFacts && detailRows.length > 0 && (
           <g>
             {detailRows.map((row, i) => {
               const rowY = detailsStartY + i * 14
@@ -225,7 +247,7 @@ export default function AgentInspector() {
         )}
 
         {/* Recent activities */}
-        {recentActivities.length > 0 && (
+        {!dutyFacts && recentActivities.length > 0 && (
           <g>
             <line x1={10} y1={activityDividerY} x2={W - 10} y2={activityDividerY}
               stroke={CARD.line} strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -245,9 +267,50 @@ export default function AgentInspector() {
             })}
           </g>
         )}
+        {dutyRows.length > 0 && (
+          <g data-maw-duty-summary="">
+            <line x1={10} y1={dutyStartY - 11} x2={W - 10} y2={dutyStartY - 11}
+              stroke={CARD.line} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            {dutyRows.map((row, i) => {
+              const rowY = dutyStartY + i * 12
+              const strong = row.kind === 'heading' || row.kind === 'title'
+              return (
+                <g key={i} data-maw-duty-row={row.kind}>
+                  {row.title && <title>{row.title}</title>}
+                  <text x={10} y={rowY} fontSize={CARD.type.row} fontFamily={CARD.font}
+                    fontWeight={strong ? '600' : undefined} fill={strong ? CARD.ink : CARD.mutedInk}>
+                    {row.label}
+                  </text>
+                  {row.time && <text x={W - 10} y={rowY} textAnchor="end"
+                    fontSize={CARD.type.row} fontFamily={CARD.font} fill={CARD.mutedInk}>{row.time}</text>}
+                </g>
+              )
+            })}
+          </g>
+        )}
       </g>
     </g>
   )
+}
+
+function recordedTime(value, locale) {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+    : null
+}
+
+function dutyDetailRows(item, locale) {
+  const phaseTime = item.phase === 'consumed' ? item.consumed_at ?? item.at : item.at
+  const rows = [
+    { label: fitBubbleText(item.title, 172), title: item.title, kind: 'title' },
+    { label: t(`maw.dutyPhase.${item.phase}`), time: recordedTime(phaseTime, locale), kind: 'phase' },
+  ]
+  if (item.verdict) rows.push({ label: t(`maw.reviewVerdict.${item.verdict}`), kind: 'review' })
+  if (item.consumed_at && item.phase !== 'consumed') {
+    rows.push({ label: t('maw.dutyPhase.consumed'), time: recordedTime(item.consumed_at, locale), kind: 'receipt' })
+  }
+  return rows
 }
 
 function truncate(str, max) {

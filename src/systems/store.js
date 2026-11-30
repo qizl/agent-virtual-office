@@ -666,6 +666,7 @@ function buildMawMember(member, seat, stale = false) {
       stalled: member.stalled === true,
       current_task: member.current_task ?? null,
       handoff_pending: member.handoff_pending ?? null,
+      duty_facts: member.duty_facts ?? null,
     },
   }
 }
@@ -697,6 +698,7 @@ function applyMawSnapshotImpl(s, envelope) {
     execution_state: snapshot?.execution_state ?? 'unknown',
     handoff_state: snapshot?.handoff_state ?? null,
     handoffs: snapshot?.handoffs ?? [],
+    role_handoffs: snapshot?.role_handoffs ?? null,
   }
   const agents = historical ? {} : { ...s.agents }
   const desired = new Map()
@@ -805,7 +807,12 @@ function applyMawSnapshotImpl(s, envelope) {
       agents[agentId] = built
     }
   }
-  return { agents, mawMeta: meta, ...(recovering || historical || hydrating || starting ? { doorTraffic: createDoorClaimState() } : {}) }
+  return {
+    agents,
+    mawMeta: meta,
+    ...(!snapshot || stale || recovering || historical ? { mawHandoffMarker: null, mawHandoffFallbacks: [] } : {}),
+    ...(recovering || historical || hydrating || starting ? { doorTraffic: createDoorClaimState() } : {}),
+  }
 }
 
 export const useOfficeStore = create((set) => ({
@@ -830,7 +837,8 @@ export const useOfficeStore = create((set) => ({
       ...agent, behavior: 'idle', expression: 'normal', isMoving: false, inGroupEvent: false,
       targetPosition: { ...agent.position }, journeyTarget: null, groupTarget: null,
     }]))
-    return { agents, doorTraffic: createDoorClaimState(), mawMeta: { ...s.mawMeta, quality: 'stale', quality_detail: detail } }
+    return { agents, doorTraffic: createDoorClaimState(), mawHandoffMarker: null, mawHandoffFallbacks: [],
+      mawMeta: { ...s.mawMeta, quality: 'stale', quality_detail: detail } }
   }),
   agents: initAgents(_mode),
   hour: new Date().getHours(),
@@ -1434,6 +1442,8 @@ export const useOfficeStore = create((set) => ({
   // MAW snapshot projection meta (maw mode only): { server_epoch, seq, sampled_at, workflow, quality, quality_detail, terminal }.
   // Transient — never persisted.
   mawMeta: null,
+  mawHandoffMarker: null,
+  mawHandoffFallbacks: [],
   // AVO-106: pair-overlay — { a, b, file } when two distinct agents are co-EDITING the byte-identical
   // file (derived by officeLife from externalStatus), else null. PURE OVERLAY: the renderer draws a
   // faint desk-to-desk link; it NEVER moves an agent or touches status/behavior (R1 — a tracked desk

@@ -5,7 +5,7 @@ import { getTargetForBehavior, pickSocialTarget, calcFacing, calculateJourney, n
 import { eventBubble, charName, useLocale, t } from '../i18n'
 import { BlockedReasonBadge } from './blockedReasonBadge'
 import { recurringInfo } from '../systems/recurringFailure'
-import { selectVisibleBubbles, BUBBLE_VISIBLE_CAP } from '../systems/bubbleVisibility.js'
+import { selectVisibleBubbles, mawBubbleDuty, BUBBLE_VISIBLE_CAP, BUBBLE_ROTATE_MS } from '../systems/bubbleVisibility.js'
 import { stepWalkFrame, walkFrameTiming } from '../systems/walkFrame.js'
 import { WALK_SPEED, WALK_FRAME_INTERVAL, DOOR_RETRY_MS, BEHAVIOR_STUCK_RETRIES, BEHAVIOR_STUCK_RETRY_MS, WATCHDOG_INTERVAL, WATCHDOG_TIMEOUT, shouldSkipBehaviorWatchdog, BLOCKED_FAMILY } from '../systems/constants.js'
 import BehaviorBubble, { shouldFlipBubbleBelow, isSpeakerOnScreen } from './BehaviorBubble'
@@ -778,19 +778,22 @@ export function computeLabelScale(sceneScale, max = LABEL_SCALE_MAX) {
 
 // ═══ AGENT CHARACTER WITH RAF-BASED MOVEMENT ═══
 
+const NO_HISTORY_ACTORS = {}
+
 function AgentCharacter({ agent }) {
   const { id, color } = agent
   useLocale() // re-render on language change
-  const name = charName(id)
   const agentState = useOfficeStore((s) => s.agents[id])
   const mawMember = agentState?.mawMember
+  const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
+  const name = charName(id, dashboard ? agentState?.maw : null)
   const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.mawMeta?.dashboard_history))
   const historyAgent = useOfficeStore((s) => s.dashboardHistoryPresentation?.agents[id])
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
   const historyStage = useOfficeStore((s) => s.dashboardHistoryPresentation?.stage)
   const reducedMotion = useOfficeStore((s) => s.reducedMotion)
   const { active: appearance } = useOfficeAppearance()
-  const mawStale = useOfficeStore((s) => s.mawMeta?.quality === 'stale')
+  const mawStale = useOfficeStore((s) => s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale))
   const cozyInteractions = useCozyInteractions()
   // AVO-132: session effort level intensifies the working glow ring (folded in from the
   // removed ThinkingAura). Subscribe to just `effort` so we re-render only when it changes.
@@ -831,7 +834,17 @@ function AgentCharacter({ agent }) {
   // cycle (~2-5s × N agents) + waypoint arrivals + the ~1s status poll all write the store — and the
   // cap only binds when busy (many bubbles), exactly when churn is highest, so rotation advances
   // smoothly when it matters. A PAUSED office intentionally freezes everything (no liveliness expected).
-  const bubbleVisible = useOfficeStore((s) => selectVisibleBubbles(s.agents, s.externalStatus, BUBBLE_VISIBLE_CAP, Date.now()).has(id))
+  const bubbleVisible = useOfficeStore((s) => {
+    const isDashboard = s.integration === 'dashboard'
+    const replay = isDashboard && s.mawMeta?.dashboard_history
+    const now = replay ? s.dashboardHistory?.position_ms ?? 0 : Date.now()
+    return selectVisibleBubbles(s.agents, s.externalStatus, BUBBLE_VISIBLE_CAP, now, BUBBLE_ROTATE_MS, {
+      dashboard: isDashboard,
+      stale: s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale),
+      historyAgents: replay ? s.dashboardHistoryPresentation?.agents ?? NO_HISTORY_ACTORS : null,
+    }).has(id)
+  })
+  const duty = dashboard ? mawBubbleDuty(agentState) : null
 
   const timerRef = useRef(null)
   const pathRef = useRef([])
@@ -1929,16 +1942,24 @@ function AgentCharacter({ agent }) {
           // off-screen anyway (the same honest-suppression rule as the bubble cap).
           const offScreenSpeaker = !isSpeakerOnScreen({ posX: pos.x, posY: pos.y, sceneMinX, sceneMinY, sceneW, sceneH })
             && !BLOCKED_FAMILY.has(state.status)
-          const bubbleMsg = offScreenSpeaker ? null : historical ? state.bubble : (pokeQuip || (bubbleVisible ? state.bubble : null))
+          let bubbleMsg = null
+          const showDuty = dashboard && bubbleVisible && !offScreenSpeaker && duty
+          if (!offScreenSpeaker && !(dashboard && mawStale)) {
+            if (dashboard && bubbleVisible) bubbleMsg = showDuty ? duty.title : pokeQuip || state.bubble
+            if (!dashboard) bubbleMsg = pokeQuip || (bubbleVisible ? state.bubble : null)
+          }
           return (
             <g transform={`translate(0, ${below ? 6 : -68}) scale(${labelScale})`}
-              role={pokeQuip ? 'status' : undefined}
-              aria-live={pokeQuip ? 'polite' : undefined}
-              aria-atomic={pokeQuip ? 'true' : undefined}>
+              data-maw-duty-bubble={showDuty ? duty.phase : undefined}
+              role={!showDuty && pokeQuip ? 'status' : undefined}
+              aria-live={!showDuty && pokeQuip ? 'polite' : undefined}
+              aria-atomic={!showDuty && pokeQuip ? 'true' : undefined}>
               {/* #47: pass the agent's absolute scene x + net local→scene scale (labelScale, since
                   the char's 1.35 scale is undone above) so the bubble self-clamps horizontally and
                   far-left/right desks no longer clip the bubble at the office edge. */}
-              <BehaviorBubble x={0} y={0} below={below} message={bubbleMsg} instant={historical} absX={pos.x} scale={labelScale} sceneMinX={sceneMinX} sceneW={sceneW} />
+              <BehaviorBubble x={0} y={0} below={below} message={bubbleMsg}
+                suffix={showDuty ? ` · ${t(`maw.dutyPhase.${duty.phase}`)}` : undefined}
+                instant={dashboard} absX={pos.x} scale={labelScale} sceneMinX={sceneMinX} sceneW={sceneW} />
             </g>
           )
         })()}

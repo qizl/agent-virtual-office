@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 
-function BehaviorBubble({ x, y, message, below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
+function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
   const [visible, setVisible] = useState(false)
   const [currentMsg, setCurrentMsg] = useState(message)
   const fadeTimerRef = useRef(null)
@@ -27,8 +27,8 @@ function BehaviorBubble({ x, y, message, below = false, absX = null, scale = 1, 
   const derived = useMemo(() => {
     const shownMessage = instant ? message : currentMsg
     if (!shownMessage) return null
-    return computeBubbleLayout(shownMessage)
-  }, [currentMsg, instant, message])
+    return computeBubbleLayout(shownMessage, undefined, suffix)
+  }, [currentMsg, instant, message, suffix])
 
   if (!derived) return null
 
@@ -173,7 +173,7 @@ export function fitBubbleText(text, budget = BUBBLE_TEXT_BUDGET, measure = measu
 
 // Pure layout derivation — extracted so the memo body stays small and the text-fitting work is
 // unambiguously a function of the message string alone.
-export function computeBubbleLayout(currentMsg, measure = measureBubbleText) {
+export function computeBubbleLayout(currentMsg, measure = measureBubbleText, suffix = '') {
   // Clean garbled characters: U+FFFD and unpaired surrogates only.
   // Full surrogate range strip destroyed non-BMP emoji (\uD83D\uDE80 etc.) \u2014 keep paired surrogates.
   const cleanMsg = currentMsg
@@ -181,7 +181,8 @@ export function computeBubbleLayout(currentMsg, measure = measureBubbleText) {
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')   // lone high surrogate
     .replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')  // lone low surrogate
 
-  const displayMsg = fitBubbleText(cleanMsg, BUBBLE_TEXT_BUDGET, measure)
+  const titleBudget = BUBBLE_TEXT_BUDGET - (suffix ? measure(suffix) : 0)
+  const displayMsg = fitBubbleText(cleanMsg, titleBudget, measure) + suffix
   return { displayMsg, boxW: Math.max(Math.ceil(measure(displayMsg)) + BOX_PADDING, BOX_MIN) }
 }
 

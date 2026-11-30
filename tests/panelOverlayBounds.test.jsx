@@ -264,6 +264,67 @@ describe('AgentInspector render — reads the live sceneBounds (REV-01)', () => 
   })
 })
 
+describe('Dashboard duty presentation', () => {
+  const at = '2026-11-30T12:30:00Z'
+  const receipt = '2026-11-30T12:32:00Z'
+  const key = 'reviewer-2~reviewer'
+  const frame = (items, recent, overrides = {}) => baseState({
+    integration: 'dashboard',
+    selectedAgent: key,
+    agents: { [key]: {
+      ...baseState().agents.qa, id: key, mawMember: true,
+      maw: { key: 'reviewer-2', role: 'reviewer', duty_facts: { items, recent, total: items.length } },
+      bubble: 'Old animation line', inGroupEvent: true, isMoving: true, status: 'working',
+      position: { x: 300, y: 250 }, targetPosition: { x: 450, y: 300 },
+    } },
+    ...overrides,
+  })
+  const render = () => renderToStaticMarkup(<svg>
+    <AgentCharacter agent={{ id: key, color: '#BA7517' }} />
+    <AgentInspector />
+  </svg>)
+
+  it('uses new duty facts immediately during movement and shows the role number', () => {
+    fakeState = frame([{ title: 'Review', phase: 'entered', at }])
+    const entered = render()
+    expect(entered).toContain('Review · In progress')
+    expect(entered).toContain('Reviewer 2')
+    expect(entered).not.toContain('Old animation line')
+    fakeState = frame([{ title: 'Review', phase: 'submitted', at }])
+    const submitted = render()
+    expect(submitted).toContain('· Awaiting receipt')
+    expect(submitted).not.toContain('· In progress')
+  })
+
+  it('keeps review failure and received status visible as separate recorded facts', () => {
+    fakeState = frame([], { title: 'Review', phase: 'consumed', at: receipt, consumed_at: receipt, verdict: 'fail' }, {
+      mawMeta: { dashboard_history: true },
+      dashboardHistory: { position_ms: 9000 },
+    })
+    const received = render()
+    expect(received).toContain('Review · Received')
+    expect(received).toContain('Current duties (0)')
+    expect(received).toContain('Recent result')
+    expect(received).toContain('Review failed')
+    fakeState = frame([{ title: 'Review', phase: 'assigned', at }], undefined, {
+      mawMeta: { dashboard_history: true },
+      dashboardHistory: { position_ms: 0 },
+    })
+    const rewind = render()
+    expect(rewind).toContain('Review · Assigned')
+    expect(rewind).not.toContain('Review failed')
+    expect(rewind).not.toContain('Received')
+  })
+
+  it('keeps stale details available while immediately suppressing current bubbles', () => {
+    fakeState = frame([{ title: 'Review plan', phase: 'entered', at }], undefined, { mawMeta: { quality: 'stale' } })
+    const stale = render()
+    expect(stale).toContain('Last recorded snapshot · stale')
+    expect(stale).toContain('Current duties (1)')
+    expect(stale).not.toContain('class="speech-bubble"')
+  })
+})
+
 // Review round 1, M1: prove the WIRING, not just the helper — AgentCharacter must pass its live
 // sceneBounds into the flip. A mutation to `sceneMinY: 0` at the call site kept every suite green.
 // AVO-196: a speaker whose body is entirely outside the crop keeps its speech off screen too. A

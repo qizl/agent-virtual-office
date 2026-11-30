@@ -11,10 +11,10 @@ const edge = {
   source_task: devTask.source_ref, target_task: reviewTask.source_ref,
 }
 
-function snapshot({ seq, sourceStatus = 'working', handoffs = [], handoffState = 'complete', reviewerStatus = 'planning', members }) {
+function snapshot({ seq, sourceStatus = 'working', handoffs = [], handoffState = 'complete', reviewerStatus = 'planning', members, roleHandoffs, terminal = null }) {
   return {
     schema: 'avo.maw-snapshot/1', sampled_at: seq * 1000, workflow: 'develop', quality: 'ok', quality_detail: null,
-    terminal: null, assignment_state: 'assigned', handoff_state: handoffState, handoffs,
+    terminal, role_handoffs: roleHandoffs, assignment_state: 'assigned', handoff_state: handoffState, handoffs,
     members: members ?? [
       { id: 'executor-one', role: 'executor', status: sourceStatus, label: 'Executor One', detail: null, round: 1,
         task_kind: 'dev', verdict: null, terminate: null, stalled: false, current_task: devTask, handoff_pending: null },
@@ -79,7 +79,7 @@ describe('live factual handoff choreography', () => {
   beforeEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
     vi.useFakeTimers()
-    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null, isPaused: false })
+    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null, mawHandoffMarker: null, mawHandoffFallbacks: [], isPaused: false, reducedMotion: false })
   })
   afterEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
@@ -275,5 +275,108 @@ describe('live factual handoff choreography', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].behavior).toBe('chat')
     cleanup()
+  })
+})
+
+
+const roleResult = {
+  result_id: 'submitted-executor', duty_id: 'duty-executor',
+  sender_member_id: 'executor-one', recipient_member_id: 'manager-one',
+  submitted_at: new Date(2500).toISOString(),
+}
+
+function windowFor(events, activeDuties = [roleResult.duty_id], coverage = 'complete') {
+  return { version: 1, coverage, events, active_duty_ids: activeDuties }
+}
+
+describe('role-file result handoffs', () => {
+  let cleanup
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null,
+      mawHandoffMarker: null, mawHandoffFallbacks: [], isPaused: false, reducedMotion: false })
+    installWalker()
+    cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+  })
+  afterEach(() => {
+    cleanup()
+    while (walkerUnsubs.length) walkerUnsubs.shift()()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('displays an observed submit through travel, updates the same result on receipt and completes through terminal', async () => {
+    apply(2, { roleHandoffs: windowFor([]) })
+    apply(3, { roleHandoffs: windowFor([roleResult]) })
+    let state = useOfficeStore.getState()
+    expect(state.mawHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'submitted' })
+    expect(state.agents['manager-one~manager'].inGroupEvent).toBe(true)
+    expect(state.agents['executor-one~executor'].inGroupEvent).toBe(true)
+    const consumed = { ...roleResult, consumed_at: '1970-01-01T00:00:02.500500Z' }
+    apply(4, { roleHandoffs: windowFor([consumed]), terminal: 'completed' })
+    state = await travelThroughConversation()
+    expect(state.mawHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'consumed' })
+    expect(state.agents['manager-one~manager'].behavior).toBe('chat')
+    await vi.advanceTimersByTimeAsync(4000)
+    apply(5, { roleHandoffs: windowFor([consumed]), terminal: 'completed' })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+  })
+
+  it('does not replay baseline, truncated or reopened results', async () => {
+    apply(3, { roleHandoffs: windowFor([roleResult]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    apply(4, { roleHandoffs: windowFor([], [roleResult.duty_id], 'partial') })
+    apply(5, { roleHandoffs: windowFor([roleResult]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    const next = { ...roleResult, result_id: 'next-result', submitted_at: new Date(5500).toISOString() }
+    apply(6, { roleHandoffs: windowFor([next]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(true)
+    apply(7, { roleHandoffs: windowFor([], ['new-duty']) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(useOfficeStore.getState().agents['manager-one~manager'].behavior).not.toBe('chat')
+  })
+
+  it('uses a complete predecessor to detect a submit and keeps a conflicting ID from replaying', async () => {
+    apply(3, { roleHandoffs: windowFor([]) })
+    // The producer timestamps its sample after reading, so the next result can predate it.
+    apply(4, { roleHandoffs: windowFor([roleResult]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(true)
+    const conflict = { ...roleResult, submitted_at: new Date(4500).toISOString() }
+    apply(5, { roleHandoffs: windowFor([conflict]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
+    apply(6, { roleHandoffs: windowFor([roleResult]) })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(useOfficeStore.getState().agents['manager-one~manager'].behavior).not.toBe('chat')
+  })
+
+  it('matches the leading marker to the moving pair and preserves a waiting result', async () => {
+    apply(2, { roleHandoffs: windowFor([]) })
+    const second = {
+      ...roleResult, result_id: 'review-received', duty_id: 'duty-review', sender_member_id: 'reviewer-one',
+      submitted_at: new Date(2800).toISOString(), consumed_at: new Date(2900).toISOString(),
+    }
+    apply(3, { roleHandoffs: windowFor([second, roleResult], [roleResult.duty_id, second.duty_id]) })
+    expect(useOfficeStore.getState().mawHandoffMarker?.result_id).toBe(roleResult.result_id)
+    expect(useOfficeStore.getState().mawHandoffFallbacks).toEqual([expect.objectContaining({ result_id: second.result_id, phase: 'consumed' })])
+    expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(false)
+    await vi.advanceTimersByTimeAsync(4300)
+    expect(useOfficeStore.getState().mawHandoffMarker?.result_id).toBe(second.result_id)
+    expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(true)
+  })
+
+  it('keeps the received marker when reduced motion bypasses travel and clears it when stale', () => {
+    useOfficeStore.setState({ reducedMotion: true })
+    apply(2, { roleHandoffs: windowFor([]) })
+    const consumed = { ...roleResult, consumed_at: new Date(2700).toISOString() }
+    apply(3, { roleHandoffs: windowFor([consumed]) })
+    expect(useOfficeStore.getState().mawHandoffMarker).toMatchObject({ phase: 'consumed' })
+    expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
+    useOfficeStore.getState().freezeMawSnapshot()
+    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
   })
 })

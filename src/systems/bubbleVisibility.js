@@ -36,12 +36,26 @@ export const BUBBLE_VISIBLE_CAP = 3
 // How often the tie-break rotation advances (ms). 2.5s reads as a calm hand-off, not a flicker.
 export const BUBBLE_ROTATE_MS = 2500
 
+const MAW_DUTY_PRIORITY = { blocked: 0, entered: 1, submitted: 2, assigned: 3, consumed: 4 }
+const MAW_BUBBLE_PRIORITY = { blocked: 0, submitted: 1, entered: 2, assigned: 3, consumed: 4 }
+
+export function mawBubbleDuty(agent) {
+  const facts = agent?.maw?.duty_facts
+  let primary = null
+  for (const item of facts?.items ?? []) {
+    if (!primary || MAW_DUTY_PRIORITY[item.phase] < MAW_DUTY_PRIORITY[primary.phase]
+      || (item.phase === primary.phase && Date.parse(item.at) > Date.parse(primary.at))) primary = item
+  }
+  return primary ?? (facts?.total === 0 ? facts.recent : null) ?? null
+}
+
 /**
  * @param {object} agents          store agents map { [id]: { bubble, status } }
  * @param {object} externalStatus  { [id]: { status, changedAt } } (authoritative status + recency)
  * @param {number} cap             max concurrent bubbles (default BUBBLE_VISIBLE_CAP)
  * @param {number} now             Date.now() — drives the rotation tiebreak (default 0 = no rotation)
  * @param {number} rotateMs        rotation period (default BUBBLE_ROTATE_MS)
+ * @param {object} options         dashboard facts, freshness and historical actors
  * @returns {Set<string>}          agent ids permitted to show their bubble this frame
  */
 // AVO-159: single-entry memo. Every AgentCharacter calls this in the SAME store-write tick with
@@ -52,21 +66,27 @@ export const BUBBLE_ROTATE_MS = 2500
 // same Set contents, same reference returned to every caller in the tick. Zustand clones agents on
 // each write so the ref-key invalidates correctly; the epoch term keeps the 2.5s rotation advancing.
 let _memo = null
-export function selectVisibleBubbles(agents, externalStatus, cap = BUBBLE_VISIBLE_CAP, now = 0, rotateMs = BUBBLE_ROTATE_MS) {
+export function selectVisibleBubbles(agents, externalStatus, cap = BUBBLE_VISIBLE_CAP, now = 0, rotateMs = BUBBLE_ROTATE_MS,
+  { dashboard = false, stale = false, historyAgents = null } = {}) {
   const period = rotateMs > 0 ? rotateMs : 1
   const epoch = Math.floor(Math.max(0, now) / period)
   if (_memo && _memo.agents === agents && _memo.ext === externalStatus
-      && _memo.cap === cap && _memo.epoch === epoch && _memo.rotateMs === rotateMs) {
+      && _memo.cap === cap && _memo.epoch === epoch && _memo.rotateMs === rotateMs
+      && _memo.dashboard === dashboard && _memo.stale === stale && _memo.historyAgents === historyAgents) {
     return _memo.result
   }
   const ext = externalStatus || {}
   const candidates = []
-  for (const id of Object.keys(agents || {})) {
+  for (const id of dashboard && stale ? [] : Object.keys(agents || {})) {
     const a = agents[id]
-    if (!a || !a.bubble) continue  // only agents that actually have a bubble compete for a slot
+    if (!a) continue
+    const duty = dashboard ? mawBubbleDuty(a) : null
+    const hasFallback = historyAgents ? historyAgents[id]?.active : a?.bubble
+    if (!duty && !hasFallback) continue
     const status = (ext[id] && ext[id].status) || a.status || 'idle'
-    const changedAt = ext[id] && Number.isFinite(ext[id].changedAt) ? ext[id].changedAt : 0
-    candidates.push({ id, pri: bubblePriority(status), changedAt })
+    const changedAt = duty ? Date.parse(duty.at) || 0 : ext[id] && Number.isFinite(ext[id].changedAt) ? ext[id].changedAt : 0
+    const pri = duty ? MAW_BUBBLE_PRIORITY[duty.phase] : bubblePriority(status)
+    candidates.push({ id, pri, changedAt, inProgress: duty?.phase === 'entered' })
   }
   let result
   if (candidates.length === 0) {
@@ -83,8 +103,15 @@ export function selectVisibleBubbles(agents, externalStatus, cap = BUBBLE_VISIBL
     // tier asc → recency desc → rotated rank asc
     candidates.sort((x, y) => x.pri - y.pri || y.changedAt - x.changedAt || rankOf(x.id) - rankOf(y.id))
     const n = Math.max(0, cap)
-    result = new Set(candidates.slice(0, n).map((c) => c.id))
+    const inProgress = candidates.filter((candidate) => candidate.inProgress)
+    if (n > 0 && inProgress.length > 0) {
+      // One slot cycles through active duties ordered by their recorded event times.
+      const reserved = inProgress[epoch % inProgress.length].id
+      result = new Set([reserved, ...candidates.filter((candidate) => candidate.id !== reserved).slice(0, n - 1).map((c) => c.id)])
+    } else {
+      result = new Set(candidates.slice(0, n).map((c) => c.id))
+    }
   }
-  _memo = { agents, ext: externalStatus, cap, epoch, rotateMs, result }
+  _memo = { agents, ext: externalStatus, cap, epoch, rotateMs, dashboard, stale, historyAgents, result }
   return result
 }

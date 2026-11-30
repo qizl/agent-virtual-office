@@ -12,7 +12,7 @@ import { startWorkflowHandoffs } from '../inference/workflowHandoff'
 import { juiceForEvent } from '../systems/eventJuice'
 import { gateWaiting, GATE_SHEET_CAP } from '../systems/reviewGate'
 import { themeOverlay, cappedThemeOpacity } from '../systems/theme'
-import { SCENE, SIGNS } from '../systems/officePalette'
+import { CARD, SCENE, SIGNS } from '../systems/officePalette'
 import { eventName, charName, t, useLocale } from '../i18n'
 import AgentCharacter from './AgentCharacter'
 import PairLinkOverlay from './PairLink'
@@ -787,6 +787,63 @@ function FramedArt({ x, y, w = 24, h = 16, hue = '#8888AA', o = 1 }) {
       <rect x={x + 2} y={y + 2} width={w - 4} height={h - 4} rx={0.5} fill={hue} opacity="0.75" />
       <rect x={x + 2} y={y + 2} width={w - 4} height={3} fill="#fff" opacity="0.14" />
     </g>
+  )
+}
+
+function mawHandoffMemberName(agents, memberId) {
+  if (!memberId) return null
+  const member = Object.values(agents).find((agent) => agent.maw?.key === memberId)
+  return member ? charName(member.id, member.maw) : null
+}
+
+function MawResultMarker({ marker }) {
+  const senderKey = marker?.sender_member_id
+  const recipientKey = marker?.recipient_member_id
+  const sender = useOfficeStore((s) => mawHandoffMemberName(s.agents, senderKey))
+  const recipient = useOfficeStore((s) => mawHandoffMemberName(s.agents, recipientKey))
+  const phase = marker.phase || (marker.consumed_at ? 'consumed' : 'submitted')
+  const label = t(`maw.handoff.${phase}`, '')
+  if (!label) return null
+
+  return (
+    <div data-maw-handoff-phase={phase} style={{ padding: '4px 9px', background: CARD.paper,
+      border: `1px solid ${CARD.line}`, borderRadius: 6 }}>
+      {sender && recipient && <div>{sender} → {recipient}</div>}
+      <div>{label}</div>
+    </div>
+  )
+}
+
+const EMPTY_HANDOFF_MARKERS = []
+const MAX_HANDOFF_FALLBACKS = 2
+
+function MawHandoffNotice({ stale, historical, incomplete }) {
+  const primary = useOfficeStore((s) => historical ? s.dashboardHistoryPresentation?.role_handoff : s.mawHandoffMarker)
+  const fallbacks = useOfficeStore((s) => historical ? EMPTY_HANDOFF_MARKERS : s.mawHandoffFallbacks ?? EMPTY_HANDOFF_MARKERS)
+  const markers = primary ? [primary] : []
+  if (!stale) {
+    const seen = new Set(markers.map((marker) => marker.result_id))
+    let added = 0
+    for (const marker of fallbacks) {
+      if (seen.has(marker.result_id)) continue
+      seen.add(marker.result_id)
+      markers.push(marker)
+      added += 1
+      if (added === MAX_HANDOFF_FALLBACKS) break
+    }
+  }
+  return (
+    <div style={{ position: 'absolute', zIndex: 1, left: 0, right: 0, top: '6%', textAlign: 'center',
+      pointerEvents: 'none', font: `12px ${CARD.font}`, color: CARD.ink }}>
+      <div role="status" aria-live="polite" aria-atomic="false"
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+        {!stale && markers.map((marker) => <MawResultMarker key={marker.result_id} marker={marker} />)}
+      </div>
+      {!stale && incomplete && <div data-maw-handoff-incomplete="" style={{ marginTop: 2, color: CARD.ink,
+        background: CARD.paper, display: 'inline-block', padding: '2px 6px', borderRadius: 4 }}>
+        {t('maw.handoff.incomplete')}
+      </div>}
+    </div>
   )
 }
 
@@ -1568,7 +1625,8 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
   // Stale channel (producer lease expired server-side): the figures rest (store side),
   // and the scene says WHY plus when the last real sample was taken — the plan forbids
   // a live-looking office once freshness is gone.
-  const mawStaleNotice = isMaw && mawMeta?.quality === 'stale' ? (
+  const mawStale = mawMeta?.quality === 'stale' || Boolean(mawMeta?.stale)
+  const mawStaleNotice = isMaw && mawStale ? (
     <div
       style={{
         position: 'absolute', left: 0, right: 0, top: '6%', textAlign: 'center',
@@ -1582,6 +1640,10 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         {t('maw.lastSample')}: {Number.isFinite(mawMeta.sampled_at) && mawMeta.sampled_at > 0 ? new Date(mawMeta.sampled_at).toLocaleTimeString() : '—'}
       </div>
     </div>
+  ) : null
+  const mawHandoffNotice = isMaw && isDashboard ? (
+    <MawHandoffNotice stale={mawStale} historical={Boolean(mawMeta?.dashboard_history)}
+      incomplete={mawMeta?.role_handoffs?.coverage === 'partial'} />
   ) : null
 
   // Bounded plan degradation (revision or file drift): the observed
@@ -1604,6 +1666,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         {mawEmptyNotice}
         {mawStaleNotice}
         {mawDegradedNotice}
+        {mawHandoffNotice}
         {svgElement}
       </div>
     )
@@ -1623,6 +1686,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         {mawEmptyNotice}
         {mawStaleNotice}
         {mawDegradedNotice}
+        {mawHandoffNotice}
         {svgElement}
       </div>
       {cardInput && <CozyCardPreview input={cardInput} onClose={closeSceneCard} reducedMotion={reducedMotion} />}

@@ -5,7 +5,7 @@ import { startMawChoreography, workSeatFor, restSeatFor, MAW_DESK_WORK_SEATS, is
 import { loadWorkSeatCache, saveWorkSeatCache } from '../systems/mawWorkSeatCache.js'
 import { createDashboardHistoryController } from './dashboardHistory.js'
 import { buildHistoryPresentation, sampleHistoryPresentation, prepareHistoryTimeline } from './dashboardHistoryChoreography.js'
-import { validateDashboardEnvelope } from './dashboardSnapshot.js'
+import { normalizeDashboardSnapshot, validateDashboardEnvelope } from './dashboardSnapshot.js'
 
 export { validateDashboardEnvelope } from './dashboardSnapshot.js'
 
@@ -74,7 +74,7 @@ export function historyRosterFor(steps, cachedSeats = null) {
 export function startDashboardIntegration(store, config = detectIntegrationConfig()) {
   // Every mounted binding starts with its own observation baseline, including
   // rapid task replacements that reuse this store.
-  store.setState({ agents: {}, mawMeta: null, dashboardHistoryPresentation: null, dashboardSync: null })
+  store.setState({ agents: {}, mawMeta: null, mawHandoffMarker: null, mawHandoffFallbacks: [], dashboardHistoryPresentation: null, dashboardSync: null })
   let torn = false
   let generation = 0
   let controller = null
@@ -130,7 +130,8 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
     saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings))
     savedSeatSignature = signature
   }
-  let choreographyCleanup = startMawChoreography(store, { resumeCurrent: true })
+  const roleResultKeys = new Map()
+  let choreographyCleanup = startMawChoreography(store, { resumeCurrent: true, roleResultKeys })
   let historyToggleVersion = store.getState().dashboardHistoryToggle
   const originalPause = store.getState().isPaused
   let historyOwnsScene = false
@@ -161,13 +162,14 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
       choreographyCleanup?.()
       choreographyCleanup = null
       // Only the history clock may animate the illustrative presentation.
-      store.setState({ isPaused: true, handoffs: [], activeEvent: null })
+      store.setState({ isPaused: true, handoffs: [], activeEvent: null, mawHandoffMarker: null, mawHandoffFallbacks: [] })
     },
     onFrame(snapshot, context) {
       const before = store.getState()
       const positions = Object.fromEntries(Object.entries(before.agents).map(([id, agent]) =>
         [id, before.dashboardHistoryPresentation?.agents[id]?.position || agent.position]))
-      store.getState().applyMawSnapshot({ server_epoch: 0, seq: ++historySeq, snapshot, dashboard_history: true })
+      store.getState().applyMawSnapshot({ server_epoch: 0, seq: ++historySeq,
+        snapshot: normalizeDashboardSnapshot(snapshot), dashboard_history: true })
       const agents = Object.fromEntries(Object.entries(store.getState().agents).map(([id, agent]) => [id,
         historyRoster[id] ? { ...agent, maw: { ...agent.maw,
           workSeat: historyRoster[id].maw.workSeat, restSeat: historyRoster[id].maw.restSeat } } : agent]))
@@ -175,7 +177,10 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
       historyPlan = buildHistoryPresentation(context.step, store.getState().agents, positions, context)
     },
     onProgress(progress) {
-      if (historyPlan) store.setState({ dashboardHistoryPresentation: sampleHistoryPresentation(historyPlan, progress) })
+      if (historyPlan) {
+        const scene = sampleHistoryPresentation(historyPlan, progress, store.getState().reducedMotion)
+        store.setState({ dashboardHistoryPresentation: scene })
+      }
     },
     onState(value) { store.getState().setDashboardHistory(value) },
     onPause() {},
@@ -222,15 +227,27 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
     const { server_epoch: epoch, seq } = envelope
     const content = JSON.stringify(envelope.snapshot)
     if (lastKey && (epoch < lastKey[0] || (epoch === lastKey[0] && seq < lastKey[1]))) return false
-    if (lastKey && epoch === lastKey[0] && seq === lastKey[1] && content !== lastContent) return false
-    const snapshot = envelope.snapshot
-    const firstHistoryObservation = snapshot != null && !historyEntryObserved
-    if (snapshot != null) historyEntryObserved = true
+    if (lastKey && epoch === lastKey[0] && seq === lastKey[1]) {
+      if (content !== lastContent) return false
+      if (isStale) sync('stale', store.getState().dashboardSync?.code)
+      return true
+    }
+    const newEpoch = lastKey && epoch !== lastKey[0]
     lastKey = [epoch, seq]
     lastContent = content
+    const snapshot = normalizeDashboardSnapshot(envelope.snapshot)
+    if (snapshot?.quality === 'stale') {
+      isStale = true
+      const code = READ_ERROR_CODES.has(snapshot.quality_detail) ? snapshot.quality_detail : 'source-stale'
+      sync('stale', code)
+      store.getState().freezeMawSnapshot(code)
+      return true
+    }
+    const firstHistoryObservation = snapshot != null && !historyEntryObserved
+    if (snapshot != null) historyEntryObserved = true
     lastValidAt = Date.now()
     // Recovery is a baseline of the currently observed facts, never replay of unobserved work.
-    const recovering = needsRecovery || isStale
+    const recovering = needsRecovery || isStale || newEpoch
     if (recovering) recovery += 1
     needsRecovery = false
     const hasMembers = snapshot?.members?.length > 0
@@ -260,14 +277,13 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
     if (hasMembers) initialized = true
     // Reconnect before applying the fresh baseline, so only a genuinely new
     // first-entry marker may open; an interrupted old opening cannot replay.
-    choreographyCleanup ??= startMawChoreography(store, { resumeCurrent: true })
-    store.getState().applyMawSnapshot({ ...envelope, dashboard_recovery: recovery,
+    choreographyCleanup ??= startMawChoreography(store, { resumeCurrent: true, roleResultKeys })
+    store.getState().applyMawSnapshot({ ...envelope, snapshot, dashboard_recovery: recovery,
       dashboard_hydration: hydration, dashboard_opening: opening })
     persistSeatBindings()
-    isStale = envelope.snapshot?.quality === 'stale'
-    if (isStale) store.getState().freezeMawSnapshot(envelope.snapshot.quality_detail || 'source-stale')
+    isStale = false
     armStaleTimer()
-    sync(isStale ? 'stale' : 'synced')
+    sync('synced')
     // Automatic playback is a page-entry behavior only. A later terminal
     // transition in this still-mounted live view must leave CR-8 roaming in charge.
     history.onTerminal(snapshot?.terminal, firstHistoryObservation)

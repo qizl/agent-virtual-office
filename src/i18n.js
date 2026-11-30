@@ -88,8 +88,12 @@ let _nameResolver = null
 export function setNameResolver(fn) { _nameResolver = fn }
 
 // Convenience: get character name (custom profile overrides i18n)
-export function charName(charId) {
+export function charName(charId, maw) {
   if (typeof charId !== 'string' || !charId) return String(charId ?? '?')  // AVO-182: guard null/non-string (charId.includes below would throw)
+  const numberedRole = typeof maw?.key === 'string' && maw.key.match(/^(.+)-([1-9][0-9]*)$/)
+  if (numberedRole && numberedRole[1] === maw.role) {
+    return `${t(`characters.${maw.role}.name`, maw.role)} ${numberedRole[2]}`
+  }
   if (_nameResolver) {
     const custom = _nameResolver(charId)
     if (custom) return custom

@@ -22,7 +22,28 @@
     "stale": "MAW snapshot is stale — animations paused.",
     "planRevision": "Plan revision in progress — members are shown from observed facts; some information cannot be confirmed yet.",
     "planDrifted": "The plan file differs from the task snapshot — members show recorded task facts; the task status is unchanged.",
-    "lastSample": "last sample"
+    "lastSample": "last sample",
+    "staleInspector": "Last recorded snapshot · stale",
+    "currentDuties": "Current duties",
+    "pendingDuties": "Awaiting receipt",
+    "recentResult": "Recent result",
+    "dutyPhase": {
+      "assigned": "Assigned",
+      "entered": "In progress",
+      "submitted": "Awaiting receipt",
+      "consumed": "Received",
+      "blocked": "Blocked"
+    },
+    "reviewVerdict": {
+      "pass": "Review passed",
+      "fail": "Review failed"
+    },
+    "handoff": {
+      "submitted": "Result submitted · Awaiting receipt",
+      "consumed": "Manager received the result",
+      "blocked": "Blocked · Report recorded",
+      "incomplete": "Handoff evidence is incomplete"
+    }
   },
   "behaviorLabels": {
     "typing": "Typing",

@@ -2,10 +2,10 @@
 // store writes, live queues or inferred activity; its caller owns elapsed display time.
 import { calculateJourney, calcFacing } from '../systems/movementSystem.js'
 import { clampToVisible, mawLaunchDelays, MAW_ROLE_WORK_BEHAVIOR } from '../systems/mawChoreography.js'
-import { handoffApproachPoint } from '../systems/mawHandoff.js'
+import { handoffApproachPoint, roleHandoffMeetingPoints } from '../systems/mawHandoff.js'
 import { DOOR_RETRY_MS, WALK_FRAME_INTERVAL, WALK_SPEED } from '../systems/constants.js'
 import { makeMulberry32 } from '../systems/rng.js'
-import { validateMawHandoff } from './dashboardSnapshot.js'
+import { normalizeDashboardSnapshot, recordedTimeMicros, validateMawHandoff, validateRoleHandoff } from './dashboardSnapshot.js'
 
 export const HISTORY_ACTIVITIES = ['ready', 'publication', 'work', 'delivery', 'result', 'rework', 'coordination', 'terminal']
 const TASK_TYPES = ['dev', 'plan-review', 'review', 'aggregate-review']
@@ -78,6 +78,27 @@ export function historyStage(step) {
   if (cue.activity === 'work' && cue.task?.type !== 'dev') return '评审记录'
   if (cue.activity === 'result' && cue.task?.type !== 'dev') return '评审结果'
   return LABELS[cue.activity]
+}
+
+function historyRoleHandoff(step, cue, seen) {
+  const event = step.role_handoff
+  if (!validateRoleHandoff(event, step.snapshot?.members || [])) return null
+  const consumed = event.consumed_at !== undefined
+  const actor = consumed ? event.recipient_member_id : event.sender_member_id
+  if (step.kind !== (consumed ? 'result-consumed' : 'task-result')
+    || cue?.actor_member_id !== actor || cue.activity !== 'coordination'
+    || !Array.isArray(step.source_refs)
+    || !step.source_refs.includes(`duties/${event.duty_id}.json`)
+    || !step.source_refs.includes(`results/${event.result_id}.json`)
+    || recordedTimeMicros(step.recorded_at) !== recordedTimeMicros(event.consumed_at ?? event.submitted_at)) return null
+  const previous = seen.get(event.result_id)
+  if (previous && (!consumed || previous.consumed_at !== undefined
+    || previous.duty_id !== event.duty_id || recordedTimeMicros(previous.submitted_at) !== recordedTimeMicros(event.submitted_at)
+    || previous.sender_member_id !== event.sender_member_id
+    || previous.recipient_member_id !== event.recipient_member_id)) return null
+  // A clipped history can retain the receipt even when its submit milestone is absent.
+  seen.set(event.result_id, event)
+  return event
 }
 
 function gesture(cue, agent) {
@@ -197,6 +218,7 @@ function degradeHistoryPlan(plan, warnings) {
     entry.base = { ...entry.from }
     delete entry.terminalBase
     delete entry.openingUntilMs
+    delete entry.withoutHandoff
     entry.segments = [segment(entry.from, entry.from, 0, 4000)]
   }
 }
@@ -207,59 +229,96 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
   const positions = {}
   const sideFacings = {}
   const plans = [], starts = [], warnings = new Set()
+  const seenRoleHandoffs = new Map()
+  const hasRecordedDuties = steps.some((step) => Array.isArray(step.snapshot?.members)
+    && normalizeDashboardSnapshot(step.snapshot).members.some((member) => member.role === 'manager' && member.duty_facts))
+  const arrived = new Set()
   let duration_ms = 0
   let workflowStarted = false
   for (const [index, step] of steps.entries()) {
     const cue = historyCue(step)
+    const roleHandoff = historyRoleHandoff(step, cue, seenRoleHandoffs)
+    if (step.role_handoff !== undefined && !roleHandoff) warnings.add('history-animation-incomplete')
+    const approachEvent = roleHandoff
+      ? (roleHandoff.consumed_at === undefined ? roleHandoff : null)
+      : cue?.handoff
     const entries = {}
-    const members = new Map((step.snapshot?.members || []).map((member) => [member.id, member]))
+    const frame = Array.isArray(step.snapshot?.members) ? normalizeDashboardSnapshot(step.snapshot) : null
+    const members = new Map((frame?.members || []).map((member) => [member.id, member]))
+    const activeMembers = [...members.values()].filter((member) =>
+      ['planning', 'working', 'awaiting-approval', 'blocked', 'done'].includes(member.status)).map((member) => member.id)
+    if (roleHandoff) activeMembers.push(roleHandoff.sender_member_id, roleHandoff.recipient_member_id)
+    const firstArrivals = new Set(!step.snapshot?.terminal ? activeMembers.filter((id) => !arrived.has(id)) : [])
+    for (const id of firstArrivals) arrived.add(id)
     const hasTaskActivity = ['publication', 'work', 'delivery', 'result', 'rework'].includes(cue?.activity)
-    const hasActiveMember = [...members.values()].some((member) =>
-      ['planning', 'working', 'awaiting-approval', 'blocked', 'done'].includes(member.status))
-    const opensWorkflow = !workflowStarted && !step.snapshot?.terminal && (hasTaskActivity || hasActiveMember)
+    const opensWorkflow = hasRecordedDuties ? firstArrivals.size > 0
+      : !workflowStarted && !step.snapshot?.terminal && (hasTaskActivity || activeMembers.length > 0)
     workflowStarted ||= opensWorkflow
+    const actor = roleHandoff
+      ? (roleHandoff.consumed_at === undefined ? roleHandoff.sender_member_id : roleHandoff.recipient_member_id)
+      : cue?.actor_member_id
     for (const [id, agent] of Object.entries(agents)) {
       const member = members.get(agent.maw?.key)
       if (!agent.mawMember || !member) continue
       const from = point(positions[id]) ? positions[id] : agent.position
-      const base = workflowStarted && !step.snapshot?.terminal
+      const hasArrived = hasRecordedDuties ? arrived.has(member.id) : workflowStarted
+      const base = hasArrived && !step.snapshot?.terminal
         ? (agent.maw?.workSeat || agent.position) : (agent.maw?.restSeat || agent.position)
-      const active = cue?.actor_member_id === member.id
+      const active = actor === member.id
+      const working = member.duty_facts?.items.some((fact) => fact.phase === 'entered')
+      const motionCue = working && (!active || cue?.activity === 'coordination') ? { activity: 'work' }
+        : active ? cue : null
       entries[id] = { from: { ...from }, base: { ...base }, active, sideFacing: sideFacings[id] || 'right',
-        related: cue?.related_member_ids.includes(member.id) || false,
-        gesture: gesture(active ? cue : null, { ...agent, maw: { ...agent.maw, verdict: member.verdict } }),
+        related: roleHandoff ? !active && [roleHandoff.sender_member_id, roleHandoff.recipient_member_id].includes(member.id)
+          : cue?.related_member_ids.includes(member.id) || false,
+        gesture: gesture(motionCue, { ...agent, maw: { ...agent.maw, verdict: member.verdict } }),
         segments: [segment(from, base)] }
     }
-    if (opensWorkflow) scheduleOpening(entries, step.id)
+    if (opensWorkflow) {
+      const openingEntries = hasRecordedDuties
+        ? Object.fromEntries(Object.entries(entries).filter(([id]) => firstArrivals.has(agents[id].maw.key)))
+        : entries
+      scheduleOpening(openingEntries, step.id)
+    }
     const remaining = HISTORY_MAX_TOTAL_MS - duration_ms - (steps.length - index - 1) * 4000
     const maxStepMs = Math.min(remaining, opensWorkflow ? HISTORY_MAX_OPENING_MS : HISTORY_MAX_STEP_MS)
-    const plan = { step_id: step.id, stage: historyStage(step), cue, entries, compiled: true, opening: opensWorkflow,
+    const stage = roleHandoff
+      ? (roleHandoff.consumed_at === undefined ? '结果已递交 · 待消费' : '管理员已接收')
+      : historyStage(step)
+    const plan = { step_id: step.id, stage, cue, entries, compiled: true, opening: opensWorkflow,
+      ...(roleHandoff && { role_handoff: roleHandoff }),
       duration_ms: Math.max(4000, ...Object.values(entries).map((entry) => entry.segments[0].end_ms)), handoff: null }
     if (step.cue?.handoff && !cue) warnings.add('history-animation-incomplete')
-    if (cue?.handoff) {
-      const sender = Object.keys(entries).find((id) => agents[id].maw.key === cue.handoff.sender_member_id)
-      const recipient = Object.keys(entries).find((id) => agents[id].maw.key === cue.handoff.recipient_member_id)
+    if (approachEvent) {
+      const sender = Object.keys(entries).find((id) => agents[id].maw.key === approachEvent.sender_member_id)
+      const recipient = Object.keys(entries).find((id) => agents[id].maw.key === approachEvent.recipient_member_id)
       const receiverSeat = agents[recipient]?.maw?.workSeat
-      const approach = handoffApproachPoint(receiverSeat)
+      const points = roleHandoff ? roleHandoffMeetingPoints(receiverSeat)
+        : { sender: handoffApproachPoint(receiverSeat), recipient: receiverSeat }
+      const approach = points?.sender
       if (sender && recipient && point(approach)) {
         const openingEnd = opensWorkflow ? plan.duration_ms : 0
         const senderOut = segment(opensWorkflow ? entries[sender].base : entries[sender].from, approach, openingEnd)
-        const recipientOut = segment(opensWorkflow ? entries[recipient].base : entries[recipient].from, receiverSeat, openingEnd)
+        const recipientOut = segment(opensWorkflow ? entries[recipient].base : entries[recipient].from, points.recipient, openingEnd)
         const talk_start_ms = Math.max(senderOut.end_ms, recipientOut.end_ms)
         const talk_end_ms = talk_start_ms + HANDOFF_TALK_MS
         const senderBack = segment(approach, entries[sender].base, talk_end_ms)
-        const recipientBack = segment(receiverSeat, entries[recipient].base, talk_end_ms)
+        const recipientBack = segment(points.recipient, entries[recipient].base, talk_end_ms)
         const plannedDuration = Math.max(4000, senderBack.end_ms, recipientBack.end_ms,
           ...Object.entries(entries).filter(([id]) => id !== sender && id !== recipient).map(([, entry]) => entry.segments[0].end_ms))
         if (Number.isSafeInteger(plannedDuration) && plannedDuration <= maxStepMs
           && plannedDuration - openingEnd <= HISTORY_MAX_STEP_MS) {
+          if (roleHandoff) {
+            entries[sender].withoutHandoff = entries[sender].segments
+            entries[recipient].withoutHandoff = entries[recipient].segments
+          }
           entries[sender].segments = [...(opensWorkflow ? entries[sender].segments : []), senderOut, senderBack]
           entries[recipient].segments = [...(opensWorkflow ? entries[recipient].segments : []), recipientOut, recipientBack]
           plan.duration_ms = plannedDuration
           plan.handoff = { sender, recipient, talk_start_ms, talk_end_ms }
         } else warnings.add('history-animation-incomplete')
       } else warnings.add('history-animation-incomplete')
-      if (!plan.handoff) {
+      if (!plan.handoff && !roleHandoff) {
         // A route that cannot be represented within the budget stays neutral.
         // No truncated path or accelerated conversation implies a false handoff.
         plan.stage = '记录回顾 · 交接动画不可用'
@@ -288,6 +347,9 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
         const lastTarget = entry.segments.at(-1)?.path.at(-1) || entry.base
         const returnHome = segment(lastTarget, target, terminal_start_ms)
         entry.segments.push(returnHome)
+        if (entry.withoutHandoff) {
+          entry.withoutHandoff = [...entry.withoutHandoff, segment(entry.base, target, terminal_start_ms)]
+        }
         terminal_end_ms = Math.max(terminal_end_ms, returnHome.end_ms)
         entry.terminalBase = { ...target }
       }
@@ -310,15 +372,16 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
   return { plans, starts, duration_ms, warnings: [...warnings] }
 }
 
-function sampleCompiledPresentation(plan, progress) {
+function sampleCompiledPresentation(plan, progress, reducedMotion) {
   const elapsed = Math.max(0, Math.min(plan.duration_ms, progress.step_elapsed_ms || 0))
   const agents = {}
   const returningToTerminal = Number.isFinite(plan.terminal_start_ms) && elapsed >= plan.terminal_start_ms
-  const talking = !plan.terminal && !returningToTerminal && plan.handoff
+  const talking = !plan.terminal && !returningToTerminal && plan.handoff && !(reducedMotion && plan.role_handoff)
     && elapsed >= plan.handoff.talk_start_ms && elapsed < plan.handoff.talk_end_ms
   for (const [id, entry] of Object.entries(plan.entries)) {
-    const sample = plannedEntryPosition(entry, elapsed)
-    const locating = plan.seek && progress.locating
+    const skipHandoff = reducedMotion && entry.withoutHandoff
+    const sample = plannedEntryPosition(skipHandoff ? { ...entry, segments: entry.withoutHandoff } : entry, elapsed)
+    const locating = plan.seek && progress.locating && !skipHandoff
     const { position, sideFacing } = locating
       ? sampleRoutePose(entry.seekPath, ease(progress.transition_elapsed_ms / 500), sample.sideFacing)
       : sample
@@ -342,7 +405,8 @@ function sampleCompiledPresentation(plan, progress) {
         : Math.floor((locating ? progress.transition_elapsed_ms : elapsed) / 150) % 4 }
   }
   const links = talking && !progress.locating ? [{ from: agents[plan.handoff.sender].position, to: agents[plan.handoff.recipient].position }] : []
-  return { step_id: plan.step_id, stage: plan.stage, agents, links }
+  return { step_id: plan.step_id, stage: plan.stage, agents, links,
+    ...(!plan.terminal && !returningToTerminal && plan.role_handoff && { role_handoff: plan.role_handoff }) }
 }
 
 export function buildHistoryPresentation(step, agents, previous = {}, context = {}) {
@@ -351,6 +415,7 @@ export function buildHistoryPresentation(step, agents, previous = {}, context = 
     const plan = { ...context.plan, terminal: context.reason === 'end',
       stage: terminalRecord || context.reason === 'end' ? '终局记录' : context.plan.stage,
       entries: Object.fromEntries(Object.entries(context.plan.entries).map(([id, entry]) => [id, { ...entry }])), seek: context.reason === 'seek' }
+    if (terminalRecord) delete plan.role_handoff
     if (plan.seek) {
       const elapsed = context.position_ms - context.step_start_ms
       for (const [id, entry] of Object.entries(plan.entries)) {
@@ -380,8 +445,8 @@ export function buildHistoryPresentation(step, agents, previous = {}, context = 
   return { step_id: step?.id || 'final', stage: historyStage(step), cue, entries, seek: context.reason === 'seek' }
 }
 
-export function sampleHistoryPresentation(plan, progress) {
-  if (plan.compiled) return sampleCompiledPresentation(plan, progress)
+export function sampleHistoryPresentation(plan, progress, reducedMotion = false) {
+  if (plan.compiled) return sampleCompiledPresentation(plan, progress, reducedMotion)
   const elapsed = Math.max(0, Math.min(4000, progress.step_elapsed_ms || 0))
   const agents = {}
   for (const [id, entry] of Object.entries(plan.entries)) {

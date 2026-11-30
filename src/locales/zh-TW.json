@@ -22,7 +22,28 @@
     "stale": "MAW 快照已過期——動畫已暫停。",
     "planRevision": "方案修訂進行中——成員依已觀察事實顯示，部分資訊暫無法確認。",
     "planDrifted": "方案檔案與任務快照不一致——成員依已記錄事實顯示，任務狀態保持不變。",
-    "lastSample": "上次取樣"
+    "lastSample": "上次取樣",
+    "staleInspector": "上次記錄的快照 · 已過期",
+    "currentDuties": "目前職責",
+    "pendingDuties": "待接收",
+    "recentResult": "近期回報",
+    "dutyPhase": {
+      "assigned": "已派發",
+      "entered": "進行中",
+      "submitted": "待接收",
+      "consumed": "已接收",
+      "blocked": "受阻"
+    },
+    "reviewVerdict": {
+      "pass": "審查通過",
+      "fail": "審查未通過"
+    },
+    "handoff": {
+      "submitted": "結果已提交 · 待接收",
+      "consumed": "管理者已接收結果",
+      "blocked": "受阻 · 回報已記錄",
+      "incomplete": "交接證據不完整"
+    }
   },
   "behaviorLabels": {
     "typing": "打字中",
