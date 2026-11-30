@@ -369,6 +369,82 @@ describe('role-file result handoffs', () => {
     expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(true)
   })
 
+  function burst() {
+    const base = snapshot({ seq: 2 }).members
+    const members = [base[2], ...Array.from({ length: 8 }, (_, index) => ({
+      ...base[0], id: `executor-${index + 1}`, label: `Executor ${index + 1}`,
+    }))]
+    const events = members.slice(1).map((member, index) => ({
+      ...roleResult, result_id: `result-${index + 1}`, duty_id: `duty-${index + 1}`, sender_member_id: member.id,
+      submitted_at: new Date(2500 + index).toISOString(),
+    }))
+    return { members, events, dutyIds: events.map((event) => event.duty_id) }
+  }
+
+  it('renders a bounded marker for all eight results when a shared manager outlasts the queue deadline', async () => {
+    const { members, events, dutyIds } = burst()
+    const observed = new Map()
+    const chatted = new Map()
+    const unsubscribe = useOfficeStore.subscribe((state, previous) => {
+      const markers = [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      expect(markers.length).toBeLessThanOrEqual(3)
+      expect(new Set(markers.map((marker) => marker.result_id)).size).toBe(markers.length)
+      for (const marker of markers) {
+        const times = observed.get(marker.result_id) ?? {}
+        times[marker.phase] = Date.now()
+        observed.set(marker.result_id, times)
+      }
+      for (const event of events) {
+        const id = `${event.sender_member_id}~executor`
+        if (state.agents[id]?.behavior === 'chat' && previous.agents[id]?.behavior !== 'chat') {
+          chatted.set(event.result_id, (chatted.get(event.result_id) ?? 0) + 1)
+        }
+      }
+    })
+    try {
+      apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+      apply(3, { members, roleHandoffs: windowFor(events, dutyIds) })
+      await vi.advanceTimersByTimeAsync(16_000)
+      const consumed = events.map((event) => ({ ...event, consumed_at: new Date(3200).toISOString() }))
+      apply(4, { members, roleHandoffs: windowFor(consumed, dutyIds) })
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(events.filter((event) => !observed.has(event.result_id)).map((event) => event.result_id)).toEqual([])
+      expect([...chatted.values()].every((count) => count === 1)).toBe(true)
+      expect(chatted.size).toBeLessThan(events.length)
+      apply(5, { members, roleHandoffs: windowFor(consumed, dutyIds) })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect([...chatted.values()].every((count) => count === 1)).toBe(true)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('shows a reduced-motion burst without walks and cancels the sequence on reconnect', async () => {
+    const { members, events, dutyIds } = burst()
+    const displayedIds = () => {
+      const state = useOfficeStore.getState()
+      return [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+        .map((marker) => marker.result_id)
+    }
+    useOfficeStore.setState({ reducedMotion: true })
+    apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
+    apply(3, { members, roleHandoffs: windowFor(events, dutyIds) })
+    expect(displayedIds()).toContain(events[0].result_id)
+    await vi.advanceTimersByTimeAsync(1900)
+    expect(displayedIds()).toContain(events[0].result_id)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(displayedIds()).toContain(events[2].result_id)
+    expect(Object.values(useOfficeStore.getState().agents).some((agent) => agent.inGroupEvent)).toBe(false)
+    useOfficeStore.getState().freezeMawSnapshot()
+    expect(displayedIds()).toEqual([])
+    useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq: 4, dashboard_hydration: 1, dashboard_recovery: 1,
+      snapshot: snapshot({ seq: 4, members, roleHandoffs: windowFor(events, dutyIds) }) })
+    const baseline = displayedIds()
+    expect(baseline).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(displayedIds()).toEqual(baseline)
+  })
+
   it('keeps the received marker when reduced motion bypasses travel and clears it when stale', () => {
     useOfficeStore.setState({ reducedMotion: true })
     apply(2, { roleHandoffs: windowFor([]) })
