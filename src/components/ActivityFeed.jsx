@@ -26,7 +26,7 @@ const dutyTone = {
 }
 
 export default function ActivityFeed({ mode = 'full' }) {
-  const locale = useLocale()
+  useLocale()
   const [collapsed, setCollapsed] = useState(true)
   const panelId = useId()
   const toggleRef = useRef(null)
@@ -80,7 +80,7 @@ export default function ActivityFeed({ mode = 'full' }) {
   const expandLabel = dashboard ? t('activityFeed.dashboardTitle') : t('activityFeed.expand', 'Activity Feed')
   const toggleLabel = collapsed ? expandLabel : t('activityFeed.collapse', 'Collapse')
   const width = collapsed ? 'w-10' : dashboard
-    ? 'w-[36rem] max-w-[calc(100vw-1.5rem)]'
+    ? 'w-[26rem] max-w-[calc(100vw-1.5rem)]'
     : 'w-72 max-w-[calc(100vw-1.5rem)]'
 
   return (
@@ -113,7 +113,7 @@ export default function ActivityFeed({ mode = 'full' }) {
       {/* Feed panel */}
       {!collapsed && (
         <div id={panelId} data-dashboard-task-list={dashboard || undefined}
-          className={`mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden ${dashboard ? '@container' : ''}`}
+          className="mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
           style={dashboard ? { display: 'flex', flexDirection: 'column', maxHeight: 'max(0px, calc(100dvh - 7rem))' } : undefined}>
           <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 flex shrink-0 items-center justify-between">
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">
@@ -142,7 +142,7 @@ export default function ActivityFeed({ mode = 'full' }) {
               </div>
             ) : (
               entries.map((entry) => dashboard
-                ? <TaskDutyEntry key={entry.id} entry={entry} locale={locale} />
+                ? <TaskDutyEntry key={entry.id} entry={entry} />
                 : <ActivityEntry key={entry.id} entry={entry} now={now} />)
             )}
             {retry && (
@@ -165,44 +165,26 @@ export default function ActivityFeed({ mode = 'full' }) {
   )
 }
 
-function TaskDutyEntry({ entry, locale }) {
+function TaskDutyEntry({ entry }) {
   const verdict = entry.verdict && !['superseded', 'skipped'].includes(entry.status) ? entry.verdict : null
-  const phase = dutyPhaseLabel(entry.status)
-  const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : phase
+  const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : dutyPhaseLabel(entry.status)
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
   const title = `${String(entry.seq).padStart(2, '0')} ${entry.work_title}`
   return (
-    <details className="group border-b border-gray-100 dark:border-gray-800 last:border-0 text-[11px] leading-snug"
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,22%)_auto] items-center gap-x-2 border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
       data-dashboard-duty={entry.status}>
-      <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 px-3 py-2 marker:content-none [&::-webkit-details-marker]:hidden @min-[26rem]:grid-cols-[minmax(0,1fr)_minmax(0,8rem)_auto_auto]">
-        <span className="col-span-2 row-start-1 flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100 @min-[26rem]:col-span-1">
-          <span aria-hidden="true" className="shrink-0">▤</span>
-          <span className="truncate" title={title}>{title}</span>
-        </span>
-        <span className="col-start-1 row-start-2 min-w-0 truncate text-gray-600 dark:text-gray-300 @min-[26rem]:col-start-2 @min-[26rem]:row-start-1">{entry.actor_member_id}</span>
-        <span className={`col-span-2 col-start-2 row-start-2 justify-self-end rounded-full px-2 py-0.5 font-medium @min-[26rem]:col-span-1 @min-[26rem]:col-start-3 @min-[26rem]:row-start-1 ${dutyTone[tone]}`}>{badge}</span>
-        <span aria-hidden="true" className="col-start-3 row-start-1 justify-self-center text-gray-600 group-open:rotate-90 dark:text-gray-300 @min-[26rem]:col-start-4">›</span>
-      </summary>
-      <div className="space-y-1 px-3 pb-3 text-gray-600 dark:text-gray-300">
-        <p className="break-words font-medium text-gray-800 dark:text-gray-200">{title}</p>
-        {verdict && <p>{phase}</p>}
-        <p>{t('activityFeed.dispatchedAt')} <RecordedTime timestamp={entry.created_at} locale={locale} /></p>
-        {entry.updated_at && entry.updated_at !== entry.created_at && (
-          <p>{t('activityFeed.updatedAt')} <RecordedTime timestamp={entry.updated_at} locale={locale} /></p>
-        )}
-      </div>
-    </details>
+      <span className="flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
+        <span aria-hidden="true" className="shrink-0">▤</span>
+        <span className="truncate" title={title}>{title}</span>
+      </span>
+      <span className="truncate text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
+      <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${dutyTone[tone]}`}>{badge}</span>
+    </div>
   )
 }
 
 function dutyPhaseLabel(status) {
   return ['superseded', 'skipped'].includes(status) ? t(`activityFeed.${status}`) : t(`maw.dutyPhase.${status}`)
-}
-
-function RecordedTime({ timestamp, locale }) {
-  return timestamp ? (
-    <time dateTime={timestamp} title={timestamp}>{new Date(timestamp).toLocaleString(locale)}</time>
-  ) : <span>{t('activityFeed.timeUnrecorded')}</span>
 }
 
 function ActivityEntry({ entry, now }) {
