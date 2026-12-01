@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDashboardHistoryController, validateDashboardHistory } from '../src/inference/dashboardHistory.js'
+import { recordedActivityStep } from '../src/inference/dashboardSnapshot.js'
 import { startDashboardIntegration } from '../src/inference/dashboardIntegration.js'
 import { useOfficeStore } from '../src/systems/store.js'
 import { agentRenderKey } from '../src/components/PixelOffice.jsx'
@@ -60,7 +61,8 @@ describe('Recorded history boundary', () => {
     const steps = Array.from({ length: 22 }, (_, i) => ({ ...pending, id: `event-${i}`, label: `Milestone ${i}` }))
     const last = { id: 'final:observation', kind: 'final-snapshot', label: 'Current terminal observation',
       recorded_at: null, source_refs: ['workflow.json'], snapshot: record.final_snapshot }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(fixture({ steps: [...steps, last] }))))
+    const unknown = { ...pending, id: 'unknown', kind: 'unrecognized-step' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(fixture({ steps: [...steps, unknown, last] }))))
     const p = player()
     const activity = () => p.onFrame.mock.lastCall[1].activity
     p.controller.onTerminal('completed-with-findings', true)
@@ -76,6 +78,16 @@ describe('Recorded history boundary', () => {
     expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
     p.controller.restart()
     expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
+  })
+
+  it('accepts legacy recorded task evidence and omits unknown and final observations from activity', () => {
+    const step = fixture().steps[0]
+    for (const kind of ['task-record', 'task-transition']) {
+      expect(recordedActivityStep({ ...step, kind })).toMatchObject({ kind, label: step.label })
+    }
+    for (const kind of ['unknown', 'final-snapshot']) {
+      expect(recordedActivityStep({ ...step, kind })).toBeNull()
+    }
   })
 
   it('accepts partial recorded history while rejecting swapped binding, invalid frames, duplicate milestones and terminal conflicts', () => {

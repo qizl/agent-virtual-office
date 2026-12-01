@@ -21,6 +21,7 @@ const MAX_ACTIVE_DUTY_IDS = 200
 export const DASHBOARD_ACTIVITY_LIMIT = 20
 const activityKinds = new Set(['task-publication', 'task-entered', 'task-result', 'task-blocker',
   'result-consumed', 'work-skipped'])
+const legacyActivityKinds = new Set(['task-record', 'task-transition'])
 const activityRoleId = /^(decision-maker|executor|manager|reviewer)-[1-9][0-9]*$/
 
 /** Compare producer timestamps without rounding their recorded microseconds. */
@@ -80,7 +81,7 @@ function normalizeLiveActivity(feed, members, sampledAt) {
 // A validated step proves its actor using its own roster, including actors
 // that are absent from later replay frames.
 export function recordedActivityStep(step) {
-  if (step.kind === 'final-snapshot') return null
+  if (!activityKinds.has(step.kind) && !legacyActivityKinds.has(step.kind)) return null
   const actor = activityActorId(step.cue?.actor_member_id, step.snapshot.members)
   const title = activityWorkTitle(step.work_title)
   return { id: step.id, kind: step.kind, label: step.label,
