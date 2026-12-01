@@ -61,9 +61,9 @@ describe('Dashboard role inspector', () => {
     const html = render({ total: 1, items: [current] })
     expect(html).toContain('Current duties (1)')
     expect(html).toContain('Recent result')
-    expect(html).toContain('title="09 Review the change"')
-    expect(html).toContain('title="02 Review the change"')
-    expect(html).toContain('title="103 newest"')
+    expect(html).toContain('data-maw-duty-title="">09 Review the change</div>')
+    expect(html).toContain('data-maw-duty-title="">02 Review the change</div>')
+    expect(html).toContain('data-maw-duty-title="">103 newest</div>')
     expect(html).toContain('Received · Review failed')
     expect(resultIds(html)).toEqual(['newest', 'skipped', 'superseded', 'oldest'])
     expect(html).toMatch(/<foreignObject[^>]* height="72"/)
@@ -78,7 +78,7 @@ describe('Dashboard role inspector', () => {
     expect(resultIds(render(complete, page(reached)))).toEqual(['first'])
     expect(resultIds(render(complete, page({ ...reached, status: 'submitted' })))).toEqual([])
     const legacy = { ...complete, recent: { title: 'Earlier review', phase: 'consumed', at, consumed_at: at } }
-    expect(render(legacy, null)).toContain('title="— Earlier review"')
+    expect(render(legacy, null)).toContain('data-maw-duty-title="">— Earlier review</div>')
   })
 
   it('lets sparse live results reach older pages and falls back to the matching clipboard title', () => {
@@ -86,8 +86,8 @@ describe('Dashboard role inspector', () => {
     livePage = { ...page(row('current', 9, 'entered', 1, { work_title: 'Clipboard title' })), next: 'current' }
     const { title, ...statusOnly } = current
     const html = render({ total: 2, items: [statusOnly, { ...statusOnly, id: 'other', seq: 10 }] })
-    expect(html).toContain('title="09 Clipboard title"')
-    expect(html).toContain('title="10 —"')
+    expect(html).toContain('data-maw-duty-title="">09 Clipboard title</div>')
+    expect(html).toContain('data-maw-duty-title="">10 —</div>')
     expect(html).toMatch(/<button[^>]*>Load older tasks<\/button>/)
     expect(resultIds(html)).toEqual([])
   })

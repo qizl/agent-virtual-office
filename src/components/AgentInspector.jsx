@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useOfficeStore, STATUS_COLORS } from '../systems/store'
 import { charName, behaviorLabel, t, useLocale } from '../i18n'
 import { formatTimeAgo } from '../utils/formatTime'
@@ -38,6 +39,8 @@ const statusEmoji = {
 
 export default function AgentInspector() {
   useLocale()
+  const historyRegionId = useId()
+  const [titleAnchor, setTitleAnchor] = useState(null)
   const selectedAgent = useOfficeStore((s) => s.selectedAgent)
   const agent = useOfficeStore((s) => s.selectedAgent ? s.agents[s.selectedAgent] : null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
@@ -207,11 +210,16 @@ export default function AgentInspector() {
   // Local units per CSS pixel, for the corner radius (the outline uses a non-scaling stroke instead).
   const netScale = s * (sceneScale > 0 ? sceneScale : 1)
   const cornerR = CARD.cornerCssPx / netScale
+  const showTitle = ({ currentTarget }) => {
+    setTitleAnchor(currentTarget.scrollWidth > currentTarget.clientWidth ? currentTarget : null)
+  }
+  const hideTitle = () => setTitleAnchor(null)
 
   return (
     <g
       ref={dialogRef}
       role="dialog" aria-label={name} tabIndex={-1}
+      aria-owns={showDutyHistory ? historyRegionId : undefined}
       style={{ opacity: 1, transition: 'opacity 0.2s', outline: 'none' }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -326,7 +334,7 @@ export default function AgentInspector() {
                   {dutyFacts.items.map((item, index) => {
                     const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
                     const row = { ...item, work_title: title, status: item.phase }
-                    return <DutyRow key={item.id ?? index} row={row} />
+                    return <DutyRow key={item.id ?? index} row={row} onTitleEnter={showTitle} onTitleLeave={hideTitle} />
                   })}
                 </div>
               </foreignObject>
@@ -338,17 +346,20 @@ export default function AgentInspector() {
             <text x={10} y={historyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
               {t('maw.recentResult', 'Recent result')}
             </text>
-            <foreignObject key={`${selectedAgent}:${pagedFrame?.step ?? ''}`} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
-              <div role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
+            <HistoryViewport x={10} y={historyContentY} width={W - 20} height={historyHeight}>
+              <div key={`${selectedAgent}:${pagedFrame?.step ?? ''}`} id={historyRegionId}
+                role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
                 className="maw-role-history-scroll h-full overflow-y-auto overscroll-contain pr-1"
                 style={DUTY_LIST_STYLE}
-                onScroll={loadOlder ? (event) => {
+                onScroll={(event) => {
+                  hideTitle()
                   const list = event.currentTarget
-                  if (!historyLoading && list.scrollHeight - list.scrollTop - list.clientHeight < 20) loadOlder()
-                } : undefined}>
+                  if (loadOlder && !historyLoading && list.scrollHeight - list.scrollTop - list.clientHeight < 20) loadOlder()
+                }}>
                 {historyNote && <div className="py-0.5" style={{ color: CARD.mutedInk }}>{historyNote}</div>}
-                {roleResults.length ? roleResults.map((row) => <DutyRow key={row.id} row={row} history />) : fallbackResult ? (
-                  <DutyRow row={fallbackResult} history />
+                {roleResults.length ? roleResults.map((row) => <DutyRow key={row.id} row={row} history
+                  onTitleEnter={showTitle} onTitleLeave={hideTitle} />) : fallbackResult ? (
+                  <DutyRow row={fallbackResult} history onTitleEnter={showTitle} onTitleLeave={hideTitle} />
                 ) : (
                   <div className="py-1" style={{ color: CARD.mutedInk }}>
                     {t(historyLoading ? 'activityFeed.loading' : loadOlder ? 'maw.recentResultMore'
@@ -362,15 +373,96 @@ export default function AgentInspector() {
                   </button>
                 )}
               </div>
-            </foreignObject>
+            </HistoryViewport>
           </g>
         )}
       </g>
+      {titleAnchor && <DutyTitleTooltip anchor={titleAnchor} />}
     </g>
   )
 }
 
-function DutyRow({ row, history = false }) {
+function HistoryViewport({ x, y, width, height, children }) {
+  const anchor = useRef(null)
+  const overlay = useRef(null)
+
+  function updatePosition() {
+    const point = anchor.current
+    const layer = overlay.current
+    const matrix = point?.getScreenCTM()
+    if (!layer || !matrix) return
+    layer.style.transform = `matrix(${matrix.a}, ${matrix.b}, ${matrix.c}, ${matrix.d}, ${matrix.e}, ${matrix.f})`
+    layer.style.visibility = 'visible'
+  }
+
+  // WebKit can paint a scrollable foreignObject without its ancestor SVG transform.
+  // Keep the native HTML scrollbar outside the SVG and anchor it in viewport coordinates.
+  useLayoutEffect(updatePosition)
+  useLayoutEffect(() => {
+    const svg = anchor.current?.ownerSVGElement
+    if (!svg) return
+    const view = svg.ownerDocument.defaultView
+    const observer = new view.ResizeObserver(updatePosition)
+    observer.observe(svg)
+    view.addEventListener('resize', updatePosition)
+    view.addEventListener('scroll', updatePosition, true)
+    return () => {
+      observer.disconnect()
+      view.removeEventListener('resize', updatePosition)
+      view.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [])
+
+  if (typeof document === 'undefined') return <foreignObject x={x} y={y} width={width} height={height}>{children}</foreignObject>
+  return (
+    <>
+      <g ref={anchor} data-maw-duty-history-anchor="" transform={`translate(${x}, ${y})`} aria-hidden="true" />
+      {createPortal(
+        <div ref={overlay} className="fixed top-0 left-0 z-40 origin-top-left overflow-hidden"
+          style={{ width, height, visibility: 'hidden' }}>
+          {children}
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+function DutyTitleTooltip({ anchor }) {
+  const tooltip = useRef(null)
+  useLayoutEffect(() => {
+    const tip = tooltip.current
+    const { ownerDocument } = anchor
+    const view = ownerDocument.defaultView
+    function place() {
+      if (!anchor.isConnected || anchor.scrollWidth <= anchor.clientWidth) {
+        tip.style.visibility = 'hidden'
+        return
+      }
+      const { left, top, bottom } = anchor.getBoundingClientRect()
+      const { offsetWidth, offsetHeight } = tip
+      const { clientWidth, clientHeight } = ownerDocument.documentElement
+      const above = top - offsetHeight - 6
+      tip.style.left = `${Math.max(8, Math.min(left, clientWidth - offsetWidth - 8))}px`
+      tip.style.top = `${Math.max(8, Math.min(above >= 8 ? above : bottom + 6, clientHeight - offsetHeight - 8))}px`
+      tip.style.visibility = 'visible'
+    }
+    place()
+    view.addEventListener('resize', place)
+    return () => view.removeEventListener('resize', place)
+  })
+
+  return createPortal(
+    <div ref={tooltip} role="tooltip"
+      className="pointer-events-none fixed z-50 w-max max-w-[min(24rem,calc(100vw-16px))] rounded-md px-2 py-1 text-sm [overflow-wrap:anywhere] shadow-md"
+      style={{ color: CARD.ink, background: CARD.paper, border: `1px solid ${CARD.line}`, visibility: 'hidden' }}>
+      {anchor.textContent}
+    </div>,
+    anchor.ownerDocument.body,
+  )
+}
+
+function DutyRow({ row, history = false, onTitleEnter, onTitleLeave }) {
   const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `maw.dutyPhase.${row.status}`
   const status = [t(phaseKey)]
   if (row.verdict && (!history || row.status === 'consumed')) status.push(t(`maw.reviewVerdict.${row.verdict}`))
@@ -382,7 +474,8 @@ function DutyRow({ row, history = false }) {
       data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}
       className="flex min-w-0 items-center gap-1 border-b last:border-0"
       style={{ height: DUTY_ROW_HEIGHT, borderColor: CARD.line }}>
-      <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title="" title={title}>{title}</div>
+      <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title=""
+        onPointerEnter={onTitleEnter} onPointerLeave={onTitleLeave}>{title}</div>
       <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status="" style={{ color: CARD.mutedInk }}>{statusText}</div>
     </div>
   )

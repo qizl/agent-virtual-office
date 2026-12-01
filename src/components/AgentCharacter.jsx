@@ -22,6 +22,25 @@ import { CharacterBody, useOfficeAppearance } from './CharacterBody.jsx'
 // Character sprite scale. The root <g> scales by this; the name-tag/bubble group undoes it with
 // 1/CHAR_SCALE. Keep both in sync via this one constant.
 const CHAR_SCALE = 1.35
+const NAME_TAG_TOP = -11
+const NAME_TAG_HEIGHT = 20
+const NAME_TAG_FONT_SIZE = 12
+const NAME_TAG_FONT = 'monospace'
+const NAME_TAG_CENTER = NAME_TAG_TOP + NAME_TAG_HEIGHT / 2
+let nameTagMeasure
+
+function nameTagBaseline(name) {
+  if (typeof document !== 'undefined') {
+    nameTagMeasure ??= document.createElement('canvas').getContext('2d')
+    if (nameTagMeasure) {
+      nameTagMeasure.font = `bold ${NAME_TAG_FONT_SIZE}px ${NAME_TAG_FONT}`
+      const { actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: descent } = nameTagMeasure.measureText(name)
+      if (Number.isFinite(ascent) && Number.isFinite(descent)) return NAME_TAG_CENTER + (ascent - descent) / 2
+    }
+  }
+  return NAME_TAG_CENTER + NAME_TAG_FONT_SIZE * 0.35
+}
+
 export const RAF_STALL_RESTART_MS = 2500
 let doorJourneySequence = 0
 
@@ -787,6 +806,7 @@ function AgentCharacter({ agent }) {
   const mawMember = agentState?.mawMember
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const name = charName(id, dashboard ? agentState?.maw : null)
+  const nameBaselineY = useMemo(() => nameTagBaseline(name), [name])
   const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.mawMeta?.dashboard_history))
   const historyAgent = useOfficeStore((s) => s.dashboardHistoryPresentation?.agents[id])
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
@@ -1907,14 +1927,14 @@ function AgentCharacter({ agent }) {
           )}
           {/* AVO-128: name tag only when active or hovered; hidden at idle rest. */}
           {showName && (
-            <>
-              <rect x={-tagHalfW} y={-11} width={tagW} height={20} rx={10}
+            <g data-agent-nameplate="">
+              <rect x={-tagHalfW} y={NAME_TAG_TOP} width={tagW} height={NAME_TAG_HEIGHT} rx={NAME_TAG_HEIGHT / 2}
                 fill={tagFill} opacity="0.92" />
-              <text x={0} y={1} textAnchor="middle" dominantBaseline="middle"
-                fontSize="12" fontFamily="monospace" fontWeight="bold" fill="white">
+              <text x={0} y={nameBaselineY} textAnchor="middle"
+                fontSize={NAME_TAG_FONT_SIZE} fontFamily={NAME_TAG_FONT} fontWeight="bold" fill="white">
                 {name}
               </text>
-            </>
+            </g>
           )}
           {/* Declutter: the corner status glyph (⚡/✓/✕/◷) was a 3rd redundant status channel — the
               name-pill FILL color (tagFill) and the glow RING already encode status. Removed to de-noise
