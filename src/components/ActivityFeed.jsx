@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useOfficeStore } from '../systems/store'
 import { charName, eventName, useLocale, t } from '../i18n'
@@ -29,6 +29,7 @@ export default function ActivityFeed({ mode = 'full' }) {
   useLocale()
   const [collapsed, setCollapsed] = useState(true)
   const panelId = useId()
+  const panelRef = useRef(null)
   const toggleRef = useRef(null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const roleDetailOpen = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.agents[s.selectedAgent]))
@@ -63,6 +64,26 @@ export default function ActivityFeed({ mode = 'full' }) {
   // early returns below (rules of hooks) and switched off whenever the widget is hidden.
   const now = useNowTick(NOW_TICK_MS, !hidden && !dashboard)
 
+  useEffect(() => {
+    if (!dashboard || hidden || collapsed) return
+    const panel = panelRef.current
+    const officeDocument = panel.ownerDocument
+    const dismissOutside = (event) => {
+      const path = event.composedPath()
+      if (!path.includes(panel) && !path.includes(toggleRef.current)) setCollapsed(true)
+    }
+    const dismissFromDashboard = (event) => {
+      if (event.source === window.parent && event.origin === window.location.origin &&
+        event.data?.schema === 'avo.dashboard.clipboard-dismiss/1') setCollapsed(true)
+    }
+    officeDocument.addEventListener('click', dismissOutside, true)
+    if (window.parent !== window) window.addEventListener('message', dismissFromDashboard)
+    return () => {
+      officeDocument.removeEventListener('click', dismissOutside, true)
+      window.removeEventListener('message', dismissFromDashboard)
+    }
+  }, [dashboard, hidden, collapsed])
+
   if (mode === 'panel') return null  // too compact for panel mode
   // AVO-141 dedup: in roster mode the inline presence-rail feed already shows these real events, so the
   // floating widget is redundant — self-hide (mirrors the mode==='panel' guard). Office mode keeps it.
@@ -84,7 +105,7 @@ export default function ActivityFeed({ mode = 'full' }) {
     : 'w-72 max-w-[calc(100vw-1.5rem)]'
 
   return (
-    <div className={`fixed top-3 right-3 z-50 select-none duration-200 ${dashboard ? 'transition-[width]' : 'transition-all'} ${width}`}
+    <div className={`fixed top-3 right-3 z-50 select-none duration-200 ${dashboard ? 'pointer-events-none transition-[width]' : 'transition-all'} ${width}`}
       onKeyDown={dashboard && !collapsed ? (event) => {
         if (event.key !== 'Escape') return
         event.preventDefault()
@@ -96,7 +117,7 @@ export default function ActivityFeed({ mode = 'full' }) {
       <button
         ref={toggleRef}
         onClick={() => setCollapsed(!collapsed)}
-        className={`w-10 h-10 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors relative ${dashboard ? 'ml-auto' : ''}`}
+        className={`w-10 h-10 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors relative ${dashboard ? 'pointer-events-auto ml-auto' : ''}`}
         title={toggleLabel}
         aria-label={toggleLabel}
         aria-expanded={!collapsed}
@@ -112,8 +133,8 @@ export default function ActivityFeed({ mode = 'full' }) {
 
       {/* Feed panel */}
       {!collapsed && (
-        <div id={panelId} data-dashboard-task-list={dashboard || undefined}
-          className="mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
+        <div ref={panelRef} id={panelId} data-dashboard-task-list={dashboard || undefined}
+          className="pointer-events-auto mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
           style={dashboard ? { display: 'flex', flexDirection: 'column', maxHeight: 'max(0px, calc(100dvh - 7rem))' } : undefined}>
           <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 flex shrink-0 items-center justify-between">
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">
@@ -171,13 +192,13 @@ function TaskDutyEntry({ entry }) {
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
   const title = `${String(entry.seq).padStart(2, '0')} ${entry.work_title}`
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,22%)_auto] items-center gap-x-2 border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,22%)_7rem] items-center gap-x-2 border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
       data-dashboard-duty={entry.status}>
       <span className="flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
         <span aria-hidden="true" className="shrink-0">▤</span>
         <span className="truncate" title={title}>{title}</span>
       </span>
-      <span className="truncate text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
+      <span className="truncate text-right text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
       <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${dutyTone[tone]}`}>{badge}</span>
     </div>
   )
