@@ -91,24 +91,6 @@ describe('Optional /7 dashboard facts', () => {
     expect(validateDashboardEnvelope({ server_epoch: 1, seq: 1, snapshot: ascii })).toBe(true)
     expect(validateDashboardEnvelope({ server_epoch: 1, seq: 2, snapshot: unicode })).toBe(false)
   })
-
-  it('keeps the newest verified activity and drops unsafe, duplicate, or future rows locally', () => {
-    const first = { id: 'submit-1', kind: 'task-result', label: 'Result submitted', recorded_at: submittedAt,
-      actor_member_id: 'executor-1', work_title: '验证状态 🧭' }
-    const last = { id: 'consume-1', kind: 'result-consumed', label: 'Received', recorded_at: consumedAt }
-    const activity = { version: 1, coverage: 'complete', events: [first, last,
-      { ...first, id: 'duplicate' }, { ...last, id: 'duplicate' },
-      { ...first, id: 'future', recorded_at: '2026-11-30T12:00:05.001000Z' },
-      { ...first, id: 'wrong-role', actor_member_id: 'reviewer-1' },
-      { ...first, id: 'extra-field', body: 'Private detail' }] }
-    const newFrame = snapshot({ activity_feed: activity })
-    expect(validateDashboardEnvelope({ server_epoch: 1, seq: 2, snapshot: newFrame })).toBe(true)
-    expect(normalizeDashboardSnapshot(newFrame)).toMatchObject({
-      members, activity_feed: { coverage: 'partial', events: [last, first] },
-    })
-    expect(normalizeDashboardSnapshot(snapshot({ activity_feed: { ...activity,
-      events: Array(21).fill(first) } })).activity_feed).toEqual({ coverage: 'partial', events: [] })
-  })
 })
 
 describe('Role result facts in replay', () => {

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createDashboardHistoryController, validateDashboardHistory } from '../src/inference/dashboardHistory.js'
-import { recordedActivityStep } from '../src/inference/dashboardSnapshot.js'
+import { HISTORY_STEP_MS, createDashboardHistoryController, validateDashboardHistory } from '../src/inference/dashboardHistory.js'
 import { startDashboardIntegration } from '../src/inference/dashboardIntegration.js'
 import { useOfficeStore } from '../src/systems/store.js'
 import { agentRenderKey } from '../src/components/PixelOffice.jsx'
@@ -53,41 +52,40 @@ beforeEach(() => {
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Recorded history boundary', () => {
-  it('rebuilds the bounded clipboard from the current step on seek, completion and restart', async () => {
+  it('rebuilds all duty rows and their recorded phases through the selected step', async () => {
     const record = fixture()
-    const member = { id: 'reviewer-2', role: 'reviewer', status: 'working' }
-    const pending = { ...record.steps[0], snapshot: { ...record.steps[0].snapshot, members: [member] },
-      cue: { actor_member_id: member.id }, work_title: 'Protocol review' }
-    const steps = Array.from({ length: 22 }, (_, i) => ({ ...pending, id: `event-${i}`, label: `Milestone ${i}` }))
-    const last = { id: 'final:observation', kind: 'final-snapshot', label: 'Current terminal observation',
-      recorded_at: null, source_refs: ['workflow.json'], snapshot: record.final_snapshot }
-    const unknown = { ...pending, id: 'unknown', kind: 'unrecognized-step' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(fixture({ steps: [...steps, unknown, last] }))))
+    const start = '2026-11-30T12:00:00.000001Z'
+    const entered = '2026-11-30T12:00:00.000002Z'
+    const oldDuty = { id: 'old', seq: 1, work_title: 'Earlier task', status: 'assigned',
+      actor_member_id: 'executor-1', created_at: start }
+    const steps = Array.from({ length: 22 }, (_, i) => ({
+      ...record.steps[0], id: `step-${i}`, recorded_at: start,
+      duty_updates: [i === 0 ? oldDuty : { ...oldDuty, id: `duty-${i}`, seq: i + 1 }],
+    }))
+    const bad = { ...record.steps[0], id: 'bad-record', recorded_at: start,
+      duty_updates: [{ ...oldDuty, status: 'entered', updated_at: entered }] }
+    const update = { ...record.steps[0], id: 'started', recorded_at: entered,
+      duty_updates: [{ ...oldDuty, status: 'entered', updated_at: entered }] }
+    const last = { ...record.steps[0], id: 'final', kind: 'final-snapshot', snapshot: record.final_snapshot }
+    const data = fixture({ steps: [...steps, bad, update, last], duty_feed: { version: 1, coverage: 'complete' } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(data)))
     const p = player()
-    const activity = () => p.onFrame.mock.lastCall[1].activity
+    const duties = () => p.onFrame.mock.lastCall[1].dutyList
     p.controller.onTerminal('completed-with-findings', true)
     await vi.advanceTimersByTimeAsync(0)
-    expect(activity()).toEqual({ coverage: 'partial', events: [{
-      id: 'event-0', kind: 'task-result', label: 'Milestone 0', recorded_at: null,
-      actor_member_id: 'reviewer-2', work_title: 'Protocol review',
-    }] })
+    expect(duties()).toEqual({ coverage: 'complete', rows: [oldDuty] })
     p.controller.toggle()
+    p.controller.seek(22 * HISTORY_STEP_MS)
+    expect(duties().coverage).toBe('partial')
+    expect(duties().rows.at(-1)).toEqual(oldDuty)
     p.controller.seek(p.state().duration_ms)
-    expect(activity().events.map((event) => event.id)).toEqual(steps.slice(2).reverse().map((step) => step.id))
+    expect(duties().rows).toHaveLength(22)
+    expect(duties().rows[0].id).toBe('duty-21')
+    expect(duties().rows.at(-1)).toMatchObject({ id: 'old', status: 'entered' })
     p.controller.seek(0)
-    expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
+    expect(duties().rows).toEqual([oldDuty])
     p.controller.restart()
-    expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
-  })
-
-  it('accepts legacy recorded task evidence and omits unknown and final observations from activity', () => {
-    const step = fixture().steps[0]
-    for (const kind of ['task-record', 'task-transition']) {
-      expect(recordedActivityStep({ ...step, kind })).toMatchObject({ kind, label: step.label })
-    }
-    for (const kind of ['unknown', 'final-snapshot']) {
-      expect(recordedActivityStep({ ...step, kind })).toBeNull()
-    }
+    expect(duties().rows).toEqual([oldDuty])
   })
 
   it('accepts partial recorded history while rejecting swapped binding, invalid frames, duplicate milestones and terminal conflicts', () => {

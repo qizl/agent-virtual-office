@@ -19,9 +19,7 @@ const MAX_DUTY_ITEMS = 3
 const MAX_ROLE_HANDOFFS = 16
 const MAX_ACTIVE_DUTY_IDS = 200
 export const DASHBOARD_ACTIVITY_LIMIT = 20
-const activityKinds = new Set(['task-publication', 'task-entered', 'task-result', 'task-blocker',
-  'result-consumed', 'work-skipped'])
-const legacyActivityKinds = new Set(['task-record', 'task-transition'])
+const recordedDutyStatuses = [...DUTY_PHASES, 'superseded', 'skipped']
 const activityRoleId = /^(decision-maker|executor|manager|reviewer)-[1-9][0-9]*$/
 
 /** Compare producer timestamps without rounding their recorded microseconds. */
@@ -37,56 +35,51 @@ export function recordedTimeMicros(value) {
   return BigInt(epoch) * 1000n + BigInt(fraction.padEnd(6, '0'))
 }
 
-export function activityActorRole(id) {
-  return typeof id === 'string' && id.length <= 64 ? activityRoleId.exec(id)?.[1] : undefined
+function validRecordedDuty(row, cutoff = null) {
+  if (!allowedKeys(row, ['id', 'seq', 'work_title', 'actor_member_id', 'status', 'created_at', 'updated_at', 'verdict'])
+    || !roleRecordId(row.id) || !Number.isSafeInteger(row.seq) || row.seq <= 0
+    || typeof row.work_title !== 'string' || !row.work_title.trim() || row.work_title.length > 180
+    || [...row.work_title].length > 90
+    || typeof row.actor_member_id !== 'string' || row.actor_member_id.length > 64 || !activityRoleId.test(row.actor_member_id)
+    || !recordedDutyStatuses.includes(row.status)
+    || (row.verdict !== undefined && !['pass', 'fail'].includes(row.verdict))) return false
+  const created = recordedTimeMicros(row.created_at)
+  const updated = row.updated_at === undefined ? created : recordedTimeMicros(row.updated_at)
+  return created !== null && updated !== null && updated >= created && (cutoff === null || updated <= cutoff)
 }
 
-function activityWorkTitle(title) {
-  if (typeof title === 'string' && title.length <= 180 && title.trim() && [...title].length <= 90) return title
+export function newestRecordedDuties(rows) {
+  return rows.map((row) => ({ row, at: recordedTimeMicros(row.created_at) }))
+    .sort((a, b) => a.at === b.at ? b.row.seq - a.row.seq : a.at > b.at ? -1 : 1)
+    .map(({ row }) => row)
 }
 
-function activityActorId(id, members) {
-  const role = activityActorRole(id)
-  if (role && members.some((member) => member.id === id && member.role === role)) return id
-}
+export function normalizeActivityPage(page, binding, before) {
+  if (!exactKeys(page, ['project', 'task', 'version', 'coverage', 'revision', 'rows', 'next_before'])
+    || page.project !== binding.project || page.task !== binding.task || page.version !== 1
+    || !['complete', 'partial'].includes(page.coverage) || (page.revision !== null && !integer(page.revision))
+    || !Array.isArray(page.rows)
+    || page.rows.length > DASHBOARD_ACTIVITY_LIMIT || page.rows.some((row) => row?.id === before)) return null
+  const next = page.next_before
+  if (next !== null && (!roleRecordId(next) || next !== page.rows.at(-1)?.id)) return null
 
-function normalizeLiveActivity(feed, members, sampledAt) {
-  if (!allowedKeys(feed, ['version', 'coverage', 'events']) || feed.version !== 1
-    || !['complete', 'partial'].includes(feed.coverage)
-    || !Array.isArray(feed.events) || feed.events.length > DASHBOARD_ACTIVITY_LIMIT)
-    return { coverage: 'partial', events: [] }
-
-  const sampleEnd = (BigInt(sampledAt) + 1n) * 1000n
   const ids = new Map()
-  for (const event of feed.events) {
-    if (roleRecordId(event?.id)) ids.set(event.id, (ids.get(event.id) ?? 0) + 1)
+  for (const row of page.rows) {
+    if (roleRecordId(row?.id)) ids.set(row.id, (ids.get(row.id) ?? 0) + 1)
   }
-  const rows = []
-  for (const event of feed.events) {
-    if (!allowedKeys(event, ['id', 'kind', 'label', 'recorded_at', 'actor_member_id', 'work_title'])
-      || ids.get(event.id) !== 1 || !activityKinds.has(event.kind)
-      || typeof event.label !== 'string' || !event.label.trim() || event.label.length > 200) continue
-    const at = recordedTimeMicros(event.recorded_at)
-    const actor = activityActorId(event.actor_member_id, members)
-    const title = activityWorkTitle(event.work_title)
-    if (at === null || at >= sampleEnd || (event.actor_member_id !== undefined && !actor)
-      || (event.work_title !== undefined && !title)) continue
-    rows.push({ at, event: { id: event.id, kind: event.kind, label: event.label, recorded_at: event.recorded_at,
-      ...(actor && { actor_member_id: actor }), ...(title && { work_title: title }) } })
-  }
-  rows.sort((a, b) => a.at === b.at ? 0 : a.at > b.at ? -1 : 1)
-  return { coverage: rows.length === feed.events.length ? feed.coverage : 'partial', events: rows.map((row) => row.event) }
+  const rows = page.rows.filter((row) => validRecordedDuty(row) && ids.get(row.id) === 1)
+  return { rows: newestRecordedDuties(rows), coverage: rows.length === page.rows.length ? page.coverage : 'partial',
+    revision: page.revision, next }
 }
 
-// A validated step proves its actor using its own roster, including actors
-// that are absent from later replay frames.
-export function recordedActivityStep(step) {
-  if (!activityKinds.has(step.kind) && !legacyActivityKinds.has(step.kind)) return null
-  const actor = activityActorId(step.cue?.actor_member_id, step.snapshot.members)
-  const title = activityWorkTitle(step.work_title)
-  return { id: step.id, kind: step.kind, label: step.label,
-    recorded_at: recordedTimeMicros(step.recorded_at) === null ? null : step.recorded_at,
-    ...(actor && { actor_member_id: actor }), ...(title && { work_title: title }) }
+export function recordedDutyUpdates(step) {
+  if (!Object.hasOwn(step, 'duty_updates')) return null
+  const recorded = recordedTimeMicros(step.recorded_at)
+  const rows = step.duty_updates
+  if (!Array.isArray(rows) || rows.length > 2 || recorded === null || step.kind === 'final-snapshot'
+    || rows.some((row) => !validRecordedDuty(row, recorded))
+    || new Set(rows.map((row) => row.id)).size !== rows.length) return false
+  return rows
 }
 
 function validDutyFact(item) {
@@ -147,8 +140,7 @@ export function normalizeDashboardSnapshot(snapshot) {
   if (!snapshot) return snapshot
   const hasDutyFacts = snapshot.members.some((member) => Object.hasOwn(member, 'duty_facts'))
   const hasRoleHandoffs = Object.hasOwn(snapshot, 'role_handoffs')
-  const hasActivity = Object.hasOwn(snapshot, 'activity_feed')
-  if (!hasDutyFacts && !hasRoleHandoffs && !hasActivity) return snapshot
+  if (!hasDutyFacts && !hasRoleHandoffs) return snapshot
   const normalized = { ...snapshot }
   if (hasDutyFacts) {
     normalized.members = snapshot.members.map((member) => {
@@ -160,9 +152,6 @@ export function normalizeDashboardSnapshot(snapshot) {
   }
   if (hasRoleHandoffs) {
     normalized.role_handoffs = normalizeRoleHandoffs(snapshot.role_handoffs, snapshot.members, snapshot.sampled_at)
-  }
-  if (hasActivity) {
-    normalized.activity_feed = normalizeLiveActivity(snapshot.activity_feed, snapshot.members, snapshot.sampled_at)
   }
   return normalized
 }

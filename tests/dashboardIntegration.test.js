@@ -124,31 +124,6 @@ describe('Dashboard envelope validation', () => {
 })
 
 describe('Dashboard fixed binding and lifecycle', () => {
-  it('replaces the live clipboard window on polls and clears it on task replacement', async () => {
-    const member = { id: 'executor-1', role: 'executor', status: 'working' }
-    const first = { id: 'event-1', kind: 'task-entered', label: 'Work started',
-      recorded_at: new Date(1000).toISOString(), actor_member_id: member.id }
-    const second = { ...first, id: 'event-2', kind: 'task-result', label: 'Result submitted' }
-    const live = (seq, events) => reply({ ok: true, data: envelope(seq, { members: [member],
-      activity_feed: { version: 1, coverage: 'complete', events } }) })
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(live(1, [first]))
-      .mockResolvedValueOnce(live(2, [first]))
-      .mockResolvedValueOnce(live(3, [second]))
-      .mockResolvedValueOnce(reply({ ok: true, data: envelope(1) })))
-    const events = () => useOfficeStore.getState().mawMeta?.activity_feed?.events
-    cleanup = startDashboardIntegration(useOfficeStore, config)
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(events()).toEqual([first])
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(events()).toEqual([second])
-    cleanup()
-    cleanup = startDashboardIntegration(useOfficeStore, { ...config, task: 'replacement' })
-    expect(events()).toBeUndefined()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(events()).toBeUndefined()
-  })
-
   it('hydrates an interrupted pre-start opening when the same task is remounted in the same tab', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ ok: true,
       data: envelope(1, { execution_state: 'not-started' }) })))

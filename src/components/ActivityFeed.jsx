@@ -2,7 +2,9 @@ import React, { useId, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useOfficeStore } from '../systems/store'
 import { charName, eventName, useLocale, t } from '../i18n'
-import { activityActorRole, DASHBOARD_ACTIVITY_LIMIT } from '../inference/dashboardSnapshot.js'
+import { DASHBOARD_ACTIVITY_LIMIT } from '../inference/dashboardSnapshot.js'
+import { useDashboardActivity } from '../inference/dashboardActivity.js'
+import { detectIntegrationConfig } from '../systems/platformDetect.js'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
 import { activityFeedMessage } from '../utils/activityFeedLabel'
@@ -13,6 +15,15 @@ const typeIcons = {
   behavior: '📝',
 }
 const noEntries = []
+const dutyTone = {
+  assigned: 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-200',
+  entered: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+  submitted: 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
+  consumed: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  blocked: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
+  superseded: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+  skipped: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+}
 
 export default function ActivityFeed({ mode = 'full' }) {
   const locale = useLocale()
@@ -21,8 +32,12 @@ export default function ActivityFeed({ mode = 'full' }) {
   const toggleRef = useRef(null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const roleDetailOpen = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.agents[s.selectedAgent]))
-  const taskActivity = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' ? s.mawMeta?.activity_feed : null)
+  const taskDuties = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' ? s.mawMeta?.duty_list : null)
   const stale = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.mawMeta?.quality === 'stale')
+  const replay = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.mawMeta?.dashboard_history)
+  const revision = useOfficeStore((s) => !collapsed && s.integration === 'dashboard'
+    ? (s.mawMeta?.duty_revision ?? s.mawMeta?.seq ?? null) : null)
+  const binding = useMemo(() => detectIntegrationConfig(), [])
   // AVO-141: source the REAL-events eventFeed (FEED_ORIGINS = hook/event/inferred), NOT the all-origins
   // activityLog. The old source surfaced organic officeLife theater (the 8-50/min behavior ticks) PLUS an
   // unshift'd decorative activeEvent banner (lunch/tea/meeting set-pieces) as if they were real activity —
@@ -37,9 +52,12 @@ export default function ActivityFeed({ mode = 'full' }) {
 
   const localEntries = useMemo(() => dashboard ? noEntries : useOfficeStore.getState().eventFeed.slice(0, DASHBOARD_ACTIVITY_LIMIT),
     [dashboard, eventFeedSig])
-  const entries = dashboard ? taskActivity?.events ?? noEntries : localEntries
   // `rosterMode` (reactive) re-renders on toggle; getState() is the authoritative current value (SSR-safe).
   const hidden = mode === 'panel' || rosterMode || useOfficeStore.getState().rosterMode || roleDetailOpen
+  const paging = useDashboardActivity(binding, dashboard && !hidden && !collapsed && !replay && !stale,
+    revision)
+  const visibleDuties = replay ? taskDuties : paging.page
+  const entries = dashboard ? visibleDuties?.rows ?? noEntries : localEntries
   // REV-08: re-render every 10s while the widget shows, so the "ago" labels keep counting and the
   // <30s unread badge clears when an event ages out, even if no new event arrives. Called before the
   // early returns below (rules of hooks) and switched off whenever the widget is hidden.
@@ -53,8 +71,14 @@ export default function ActivityFeed({ mode = 'full' }) {
   const hasEntries = entries.length > 0
   const unreadCount = dashboard ? 0 : entries.filter(e => now - e.timestamp < 30000).length
   const emptyText = dashboard
-    ? taskActivity ? t('activityFeed.dashboardEmpty') : t('activityFeed.dashboardUnavailable')
+    ? !replay && paging.loading ? t('activityFeed.loading')
+      : visibleDuties?.coverage === 'complete' ? t('activityFeed.dashboardEmpty') : t('activityFeed.dashboardUnavailable')
     : t('activityFeed.empty', 'No activity yet')
+  const livePaging = dashboard && !replay && !stale
+  const loadMore = livePaging && paging.loadMore
+  const retry = livePaging && paging.retry
+  const expandLabel = dashboard ? t('activityFeed.dashboardTitle') : t('activityFeed.expand', 'Activity Feed')
+  const toggleLabel = collapsed ? expandLabel : t('activityFeed.collapse', 'Collapse')
 
   return (
     <div className={`fixed top-3 right-3 z-50 select-none transition-all duration-200 ${collapsed ? 'w-10' : 'w-72 max-w-[calc(100vw-1.5rem)]'}`}
@@ -70,8 +94,8 @@ export default function ActivityFeed({ mode = 'full' }) {
         ref={toggleRef}
         onClick={() => setCollapsed(!collapsed)}
         className="w-10 h-10 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-200 dark:border-gray-700 shadow-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors relative"
-        title={collapsed ? t('activityFeed.expand', 'Activity Feed') : t('activityFeed.collapse', 'Collapse')}
-        aria-label={collapsed ? t('activityFeed.expand', 'Activity Feed') : t('activityFeed.collapse', 'Collapse')}
+        title={toggleLabel}
+        aria-label={toggleLabel}
         aria-expanded={!collapsed}
         aria-controls={collapsed ? undefined : panelId}
       >
@@ -85,10 +109,12 @@ export default function ActivityFeed({ mode = 'full' }) {
 
       {/* Feed panel */}
       {!collapsed && (
-        <div id={panelId} className="mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden">
-          <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+        <div id={panelId} data-dashboard-task-list={dashboard || undefined}
+          className="mt-2 bg-white/95 dark:bg-gray-900/95 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
+          style={dashboard ? { display: 'flex', flexDirection: 'column', maxHeight: 'max(0px, calc(100dvh - 7rem))' } : undefined}>
+          <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-800 flex shrink-0 items-center justify-between">
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">
-              {t('activityFeed.title', 'Activity')}
+              {dashboard ? expandLabel : t('activityFeed.title', 'Activity')}
             </span>
             {hasEntries && (
               <span className="text-[10px] text-gray-400 dark:text-gray-500">
@@ -96,22 +122,38 @@ export default function ActivityFeed({ mode = 'full' }) {
               </span>
             )}
           </div>
-          {dashboard && stale && taskActivity && (
+          {dashboard && stale && visibleDuties && (
             <p className="px-3 py-1 text-[10px] text-gray-600 dark:text-gray-300">{t('activityFeed.dashboardStale')}</p>
           )}
-          {dashboard && taskActivity?.coverage === 'partial' && (
+          {dashboard && visibleDuties?.coverage === 'partial' && (
             <p className="px-3 py-1 text-[10px] text-gray-600 dark:text-gray-300">{t('activityFeed.dashboardPartial')}</p>
           )}
-          <div className="max-h-64 overflow-y-auto" tabIndex={dashboard && hasEntries ? 0 : undefined} style={dashboard
-            ? { maxHeight: 'max(0px, min(16rem, calc(100dvh - 11rem)))' } : undefined}>
-            {!hasEntries ? (
+          <div className="min-h-0 max-h-64 overflow-y-auto" tabIndex={dashboard && hasEntries ? 0 : undefined}
+            onScroll={loadMore ? (event) => {
+              const list = event.currentTarget
+              if (list.scrollHeight - list.scrollTop - list.clientHeight < 48) loadMore()
+            } : undefined}>
+            {!hasEntries && !retry ? (
               <div className="px-3 py-5 text-center text-xs text-gray-400 dark:text-gray-500">
                 {emptyText}
               </div>
             ) : (
               entries.map((entry) => dashboard
-                ? <TaskActivityEntry key={entry.id} entry={entry} locale={locale} />
+                ? <TaskDutyEntry key={entry.id} entry={entry} locale={locale} />
                 : <ActivityEntry key={entry.id} entry={entry} now={now} />)
+            )}
+            {retry && (
+              <div className="px-3 py-2 text-xs">
+                <p>{t(paging.error === 'cursor-unavailable' ? 'activityFeed.cursorUnavailable' : 'activityFeed.dashboardUnavailable')}</p>
+                <button type="button" disabled={paging.loading} onClick={retry}
+                  className="mt-1 rounded border px-2 py-1">{t('activityFeed.retry')}</button>
+              </div>
+            )}
+            {loadMore && (
+              <button type="button" disabled={paging.loading} onClick={loadMore}
+                className="block w-full border-t py-2 text-xs">
+                {t(paging.loading ? 'activityFeed.loading' : 'activityFeed.loadOlder')}
+              </button>
             )}
           </div>
         </div>
@@ -120,23 +162,44 @@ export default function ActivityFeed({ mode = 'full' }) {
   )
 }
 
-function TaskActivityEntry({ entry, locale }) {
-  const actor = entry.actor_member_id
-  const role = activityActorRole(actor)
-  const timestamp = entry.recorded_at
+function TaskDutyEntry({ entry, locale }) {
+  const verdict = entry.verdict && !['superseded', 'skipped'].includes(entry.status) ? entry.verdict : null
+  const phase = dutyPhaseLabel(entry.status)
+  const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : phase
+  const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
+  const title = `${String(entry.seq).padStart(2, '0')} ${entry.work_title}`
   return (
-    <div className="px-3 py-2 border-b border-gray-50 dark:border-gray-800 last:border-0 text-[11px] leading-snug"
-      data-dashboard-activity={entry.kind}>
-      <div className="flex flex-wrap items-center justify-between gap-x-1 text-[10px] text-gray-600 dark:text-gray-300">
-        {role && <span className="font-semibold">{charName(actor, { key: actor, role })}</span>}
-        {timestamp ? <time dateTime={timestamp} title={timestamp}>
-          {new Date(timestamp).toLocaleString(locale)}
-        </time> : <span>{t('activityFeed.timeUnrecorded')}</span>}
+    <details className="group border-b border-gray-100 dark:border-gray-800 last:border-0 text-[11px] leading-snug"
+      data-dashboard-duty={entry.status}>
+      <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 px-3 py-2 marker:content-none [&::-webkit-details-marker]:hidden">
+        <span className="col-span-2 flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
+          <span aria-hidden="true" className="shrink-0">▤</span>
+          <span className="truncate" title={title}>{title}</span>
+        </span>
+        <span aria-hidden="true" className="justify-self-center text-gray-600 group-open:rotate-90 dark:text-gray-300">›</span>
+        <span className="min-w-0 truncate text-gray-600 dark:text-gray-300">{entry.actor_member_id}</span>
+        <span className={`col-span-2 justify-self-end rounded-full px-2 py-0.5 font-medium ${dutyTone[tone]}`}>{badge}</span>
+      </summary>
+      <div className="space-y-1 px-3 pb-3 text-gray-600 dark:text-gray-300">
+        <p className="break-words font-medium text-gray-800 dark:text-gray-200">{title}</p>
+        {verdict && <p>{phase}</p>}
+        <p>{t('activityFeed.dispatchedAt')} <RecordedTime timestamp={entry.created_at} locale={locale} /></p>
+        {entry.updated_at && entry.updated_at !== entry.created_at && (
+          <p>{t('activityFeed.updatedAt')} <RecordedTime timestamp={entry.updated_at} locale={locale} /></p>
+        )}
       </div>
-      <div className="break-words font-medium text-gray-800 dark:text-gray-200">{entry.label}</div>
-      {entry.work_title && <div className="break-words text-gray-600 dark:text-gray-300">{entry.work_title}</div>}
-    </div>
+    </details>
   )
+}
+
+function dutyPhaseLabel(status) {
+  return ['superseded', 'skipped'].includes(status) ? t(`activityFeed.${status}`) : t(`maw.dutyPhase.${status}`)
+}
+
+function RecordedTime({ timestamp, locale }) {
+  return timestamp ? (
+    <time dateTime={timestamp} title={timestamp}>{new Date(timestamp).toLocaleString(locale)}</time>
+  ) : <span>{t('activityFeed.timeUnrecorded')}</span>
 }
 
 function ActivityEntry({ entry, now }) {
