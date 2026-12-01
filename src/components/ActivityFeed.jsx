@@ -7,7 +7,7 @@ import { useDashboardActivity } from '../inference/dashboardActivity.js'
 import { detectIntegrationConfig } from '../systems/platformDetect.js'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
-import { activityFeedMessage, clipboardDutyTitle } from '../utils/activityFeedLabel'
+import { activityFeedMessage, clipboardDutyTitle, DUTY_STATUS_TEXT } from '../utils/activityFeedLabel'
 
 const typeIcons = {
   event: '🎪',
@@ -15,14 +15,14 @@ const typeIcons = {
   behavior: '📝',
 }
 const noEntries = []
-const dutyTone = {
-  assigned: 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-200',
-  entered: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
-  submitted: 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
-  consumed: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-  blocked: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200',
-  superseded: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
-  skipped: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+const dutyBadgeStyle = {
+  assigned: 'bg-blue-50 dark:bg-blue-950 dark:text-blue-200',
+  entered: 'bg-amber-50 dark:bg-amber-950 dark:text-amber-200',
+  submitted: 'bg-indigo-50 dark:bg-indigo-950 dark:text-indigo-200',
+  consumed: 'bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-200',
+  blocked: 'bg-red-50 dark:bg-red-950 dark:text-red-200',
+  superseded: 'bg-gray-100 dark:bg-gray-700 dark:text-gray-200',
+  skipped: 'bg-gray-100 dark:bg-gray-700 dark:text-gray-200',
 }
 
 export default function ActivityFeed({ mode = 'full' }) {
@@ -200,7 +200,7 @@ function TaskDutyEntry({ entry }) {
         <span className="truncate" title={title}>{title}</span>
       </span>
       <span className="truncate text-right text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
-      <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${dutyTone[tone]}`}>{badge}</span>
+      <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${DUTY_STATUS_TEXT[tone]} ${dutyBadgeStyle[tone]}`}>{badge}</span>
     </div>
   )
 }

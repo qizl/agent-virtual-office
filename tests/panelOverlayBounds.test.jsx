@@ -283,8 +283,9 @@ describe('Dashboard duty presentation', () => {
     <AgentCharacter agent={{ id: key, color: '#BA7517' }} />
     <AgentInspector />
   </svg>)
+  const bubbleMarkup = (html) => html.match(/data-maw-duty-bubble="[^"]+"[^>]*>.*?<\/text>/)?.[0]
   const bubbleLines = (html) => Array.from(
-    html.match(/data-maw-duty-bubble="[^"]+"[^>]*>.*?<\/text>/)?.[0].matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g) ?? [],
+    bubbleMarkup(html)?.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g) ?? [],
     ([, text]) => text,
   )
 
@@ -301,7 +302,22 @@ describe('Dashboard duty presentation', () => {
 
   it('renders a duty without a title as a single status line', () => {
     fakeState = frame([{ phase: 'entered', at }])
-    expect(bubbleLines(render())).toEqual(['In progress'])
+    const html = render()
+    expect(bubbleLines(html)).toEqual(['In progress'])
+    expect(bubbleMarkup(html)).toContain('class="text-amber-800" fill="currentColor">In progress</tspan>')
+  })
+
+  it.each([
+    ['assigned', 'Assigned', 'text-blue-700'],
+    ['entered', 'In progress', 'text-amber-800'],
+    ['submitted', 'Awaiting receipt', 'text-indigo-800'],
+    ['consumed', 'Received', 'text-emerald-800'],
+    ['blocked', 'Blocked', 'text-red-700'],
+  ])('colors the %s duty status independently of its title', (phase, status, colorClass) => {
+    fakeState = frame([{ title: 'Review', phase, at }])
+    const bubble = bubbleMarkup(render())
+    expect(bubble).toMatch(/<tspan [^>]*text-anchor="start">Review<\/tspan>/)
+    expect(bubble).toContain(`class="${colorClass}" fill="currentColor">${status}</tspan>`)
   })
 
   it('keeps review failure and received status visible as separate recorded facts', () => {
@@ -311,7 +327,7 @@ describe('Dashboard duty presentation', () => {
     })
     const received = render()
     expect(bubbleLines(received)).toEqual(['Review', 'Received'])
-    expect(received).toContain('Current duties (0)')
+    expect(received).toContain('>Current duties</text>')
     expect(received).toContain('Recent result')
     expect(received).toContain('Review failed')
     fakeState = frame([{ title: 'Review', phase: 'assigned', at }], undefined, {
@@ -328,7 +344,7 @@ describe('Dashboard duty presentation', () => {
     fakeState = frame([{ title: 'Review plan', phase: 'entered', at }], undefined, { mawMeta: { quality: 'stale' } })
     const stale = render()
     expect(stale).toContain('Last recorded snapshot · stale')
-    expect(stale).toContain('Current duties (1)')
+    expect(stale).toContain('>Current duties</text>')
     expect(stale).not.toContain('class="speech-bubble"')
   })
 })

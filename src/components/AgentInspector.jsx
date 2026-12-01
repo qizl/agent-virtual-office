@@ -4,7 +4,7 @@ import { useOfficeStore, STATUS_COLORS } from '../systems/store'
 import { charName, behaviorLabel, t, useLocale } from '../i18n'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
-import { clipboardDutyTitle } from '../utils/activityFeedLabel'
+import { clipboardDutyTitle, DUTY_STATUS_TEXT } from '../utils/activityFeedLabel'
 import { buildAgentInspectorMeta, inspectorTaskLabel, placeInspector, stateDurationLabel } from './agentInspectorModel'
 import { CARD } from '../systems/officePalette'
 import { findInspectorOpener, focusElement, restoreInspectorFocus } from './inspectorFocus'
@@ -182,7 +182,7 @@ export default function AgentInspector() {
   if (!dutyFacts && activityRows > 0) {
     contentBottomY = activityStartY + (activityRows - 1) * 13
   }
-  const currentLabel = agent.maw?.role === 'manager' ? t('maw.pendingDuties') : t('maw.currentDuties')
+  const isManager = agent.maw?.role === 'manager'
   const dutyStartY = contentBottomY + 17
   const currentHeadingY = dutyStartY + (stale ? 12 : 0)
   const currentListY = currentHeadingY + 3
@@ -326,7 +326,7 @@ export default function AgentInspector() {
               {t('maw.staleInspector', 'Last recorded snapshot · stale')}
             </text>}
             {dutyFacts && <text x={10} y={currentHeadingY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
-              {`${currentLabel} (${dutyFacts.total})`}
+              {isManager ? `${t('maw.pendingDuties')} (${dutyFacts.total})` : t('maw.currentDuties')}
             </text>}
             {currentHeight > 0 && (
               <foreignObject x={10} y={currentListY} width={W - 20} height={currentHeight}>
@@ -464,10 +464,11 @@ function DutyTitleTooltip({ anchor }) {
 
 function DutyRow({ row, history = false, onTitleEnter, onTitleLeave }) {
   const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `maw.dutyPhase.${row.status}`
-  const status = [t(phaseKey)]
-  if (row.verdict && (!history || row.status === 'consumed')) status.push(t(`maw.reviewVerdict.${row.verdict}`))
-  if (row.consumed_at && row.status !== 'consumed') status.push(t('maw.dutyPhase.consumed'))
-  const statusText = status.join(' · ')
+  const status = [{ key: phaseKey, tone: row.status }]
+  if (row.verdict && (!history || row.status === 'consumed')) {
+    status.push({ key: `maw.reviewVerdict.${row.verdict}`, tone: row.verdict === 'fail' ? 'blocked' : 'consumed' })
+  }
+  if (row.consumed_at && row.status !== 'consumed') status.push({ key: 'maw.dutyPhase.consumed', tone: 'consumed' })
   const title = clipboardDutyTitle(row.seq, row.work_title)
   return (
     <div data-maw-duty-history-row={history ? row.status : undefined} data-maw-duty-row={history ? undefined : 'title'}
@@ -476,7 +477,14 @@ function DutyRow({ row, history = false, onTitleEnter, onTitleLeave }) {
       style={{ height: DUTY_ROW_HEIGHT, borderColor: CARD.line }}>
       <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title=""
         onPointerEnter={onTitleEnter} onPointerLeave={onTitleLeave}>{title}</div>
-      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status="" style={{ color: CARD.mutedInk }}>{statusText}</div>
+      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status="" style={{ color: CARD.mutedInk }}>
+        {status.map(({ key, tone }, index) => (
+          <React.Fragment key={key}>
+            {index > 0 && ' · '}
+            <span className={DUTY_STATUS_TEXT[tone]}>{t(key)}</span>
+          </React.Fragment>
+        ))}
+      </div>
     </div>
   )
 }

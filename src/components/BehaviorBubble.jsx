@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
+import { DUTY_STATUS_TEXT } from '../utils/activityFeedLabel'
 
 const BOX_HEIGHT = 26
 const LINE_SPACING = 14
 const TAIL_GAP = 8
 
-function BehaviorBubble({ x, y, message, layout, below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
+function BehaviorBubble({ x, y, message, layout, dutyPhase, below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
   const [visible, setVisible] = useState(false)
   const [currentMsg, setCurrentMsg] = useState(message)
   const fadeTimerRef = useRef(null)
@@ -95,8 +96,10 @@ function BehaviorBubble({ x, y, message, layout, below = false, absX = null, sca
       >
         {lines.map((line, i) => {
           const isTitle = i < titleLineCount
+          const statusClass = isTitle ? undefined : DUTY_STATUS_TEXT[dutyPhase]
           return <tspan key={i} x={isTitle ? bx + BOX_PADDING / 2 : textX}
-            dy={i ? LINE_SPACING : undefined} textAnchor={isTitle ? 'start' : undefined}>{line}</tspan>
+            dy={i ? LINE_SPACING : undefined} textAnchor={isTitle ? 'start' : undefined}
+            className={statusClass} fill={statusClass ? 'currentColor' : undefined}>{line}</tspan>
         })}
       </text>
     </g>

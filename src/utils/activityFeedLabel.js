@@ -34,6 +34,16 @@ export function clipboardDutyTitle(seq, title) {
   return seq == null ? number : `${number} —`
 }
 
+export const DUTY_STATUS_TEXT = {
+  assigned: 'text-blue-700',
+  entered: 'text-amber-800',
+  submitted: 'text-indigo-800',
+  consumed: 'text-emerald-800',
+  blocked: 'text-red-700',
+  superseded: 'text-gray-700',
+  skipped: 'text-gray-700',
+}
+
 export function activityFeedMessage(entry, options = {}) {
   const { t = (_key, fallback) => fallback, eventName = (id) => id } = options || {}
   if (!entry) return { text: '', title: null }

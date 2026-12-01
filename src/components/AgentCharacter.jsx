@@ -1984,7 +1984,7 @@ function AgentCharacter({ agent }) {
                   the char's 1.35 scale is undone above) so the bubble self-clamps horizontally and
                   far-left/right desks no longer clip the bubble at the office edge. */}
               <BehaviorBubble x={0} y={0} below={below} message={bubbleMsg}
-                layout={layout}
+                layout={layout} dutyPhase={showDuty ? duty.phase : undefined}
                 instant={dashboard} absX={pos.x} scale={labelScale} sceneMinX={sceneMinX} sceneW={sceneW} />
             </g>
           )

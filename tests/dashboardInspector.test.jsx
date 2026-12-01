@@ -59,12 +59,14 @@ describe('Dashboard role inspector', () => {
       row('another-role', 102, 'consumed', 8, { actor_member_id: 'reviewer-1' }),
     )
     const html = render({ total: 1, items: [current] })
-    expect(html).toContain('Current duties (1)')
+    expect(html).toContain('>Current duties</text>')
     expect(html).toContain('Recent result')
     expect(html).toContain('data-maw-duty-title="">09 Review the change</div>')
     expect(html).toContain('data-maw-duty-title="">02 Review the change</div>')
     expect(html).toContain('data-maw-duty-title="">103 newest</div>')
-    expect(html).toContain('Received · Review failed')
+    expect(html).toContain('<span class="text-amber-800">In progress</span>')
+    expect(html).toContain('<span class="text-emerald-800">Received</span> · <span class="text-red-700">Review failed</span>')
+    expect(html).toContain('<span class="text-gray-700">Superseded</span>')
     expect(resultIds(html)).toEqual(['newest', 'skipped', 'superseded', 'oldest'])
     expect(html).toMatch(/<foreignObject[^>]* height="72"/)
     expect(html).toContain('overflow-y-auto')
@@ -86,6 +88,7 @@ describe('Dashboard role inspector', () => {
     livePage = { ...page(row('current', 9, 'entered', 1, { work_title: 'Clipboard title' })), next: 'current' }
     const { title, ...statusOnly } = current
     const html = render({ total: 2, items: [statusOnly, { ...statusOnly, id: 'other', seq: 10 }] })
+    expect(html).toContain('>Current duties</text>')
     expect(html).toContain('data-maw-duty-title="">09 Clipboard title</div>')
     expect(html).toContain('data-maw-duty-title="">10 —</div>')
     expect(html).toMatch(/<button[^>]*>Load older tasks<\/button>/)
