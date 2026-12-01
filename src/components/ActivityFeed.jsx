@@ -8,6 +8,7 @@ import { detectIntegrationConfig } from '../systems/platformDetect.js'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
 import { activityFeedMessage, clipboardDutyTitle, DUTY_STATUS_TEXT } from '../utils/activityFeedLabel'
+import DutyTitleTooltip from './DutyTitleTooltip'
 
 const typeIcons = {
   event: '🎪',
@@ -188,6 +189,7 @@ export default function ActivityFeed({ mode = 'full' }) {
 }
 
 function TaskDutyEntry({ entry }) {
+  const [titleAnchor, setTitleAnchor] = useState(null)
   const verdict = entry.verdict && !['superseded', 'skipped'].includes(entry.status) ? entry.verdict : null
   const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : dutyPhaseLabel(entry.status)
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
@@ -197,7 +199,12 @@ function TaskDutyEntry({ entry }) {
       data-dashboard-duty={entry.status}>
       <span className="flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
         <span aria-hidden="true" className="shrink-0">▤</span>
-        <span className="truncate" title={title}>{title}</span>
+        <span className="truncate" data-maw-duty-title=""
+          onPointerEnter={({ currentTarget }) => {
+            if (currentTarget.scrollWidth > currentTarget.clientWidth) setTitleAnchor(currentTarget)
+          }}
+          onPointerLeave={() => setTitleAnchor(null)}>{title}</span>
+        {titleAnchor && <DutyTitleTooltip anchor={titleAnchor} />}
       </span>
       <span className="truncate text-right text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
       <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${DUTY_STATUS_TEXT[tone]} ${dutyBadgeStyle[tone]}`}>{badge}</span>
