@@ -790,9 +790,10 @@ const BASE_GLOW = { op: 0.5, sw: 2 }
 // Empirically verified overlap-free with all 8 agents active across a 320–1280px sweep.
 // Pure for unit testing.
 export const LABEL_SCALE_MAX = 1.5
-export function computeLabelScale(sceneScale, max = LABEL_SCALE_MAX) {
-  if (!(sceneScale > 0)) return 1
-  return Math.min(max, 1 / Math.min(sceneScale, 1))
+const DASHBOARD_LABEL_SCREEN_SCALE_MAX = 1.2
+export function computeLabelScale(sceneScale, max = LABEL_SCALE_MAX, screenMax = Infinity) {
+  if (!Number.isFinite(sceneScale) || sceneScale <= 0) return 1
+  return Math.min(max, 1 / Math.min(sceneScale, 1), screenMax / sceneScale)
 }
 
 // ═══ AGENT CHARACTER WITH RAF-BASED MOVEMENT ═══
@@ -827,7 +828,7 @@ function AgentCharacter({ agent }) {
   // glance-text stays readable when the office is docked small. Primitive subscription →
   // re-renders only when the scale actually changes (PixelOffice no-ops equal writes).
   const sceneScale = useOfficeStore((s) => s.sceneScale)
-  const labelScale = computeLabelScale(sceneScale)
+  const labelScale = computeLabelScale(sceneScale, LABEL_SCALE_MAX, dashboard ? DASHBOARD_LABEL_SCREEN_SCALE_MAX : Infinity)
   // #47: active viewBox x-bounds so the speech bubble clamps to the VISIBLE office edges (default
   // 0..800 OR the panel crop). Primitive subscriptions → re-render only on a real bounds change.
   const sceneMinX = useOfficeStore((s) => s.sceneBounds.minX)

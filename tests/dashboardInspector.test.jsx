@@ -28,9 +28,9 @@ function page(...rows) {
   return { coverage: 'complete', rows: newestRecordedDuties(rows) }
 }
 
-function render(dutyFacts, history = false) {
+function render(dutyFacts, history = false, sceneScale = 1) {
   state = {
-    integration: 'dashboard', selectedAgent: key, activityLog: [], externalStatus: {}, dailyDoneLedger: {},
+    integration: 'dashboard', selectedAgent: key, sceneScale, activityLog: [], externalStatus: {}, dailyDoneLedger: {},
     agents: { [key]: { id: key, status: 'working', position: { x: 300, y: 250 },
       maw: { key: 'reviewer-2', role: 'reviewer', duty_facts: dutyFacts } } },
     mawMeta: history !== false && { dashboard_history: true, duty_list: history },
@@ -45,6 +45,18 @@ function resultIds(html) {
 afterEach(() => { livePage = null; loadMore = null })
 
 describe('Dashboard role inspector', () => {
+  it.each([0.5, 1, 2.5, 3.5])('keeps task typography at the record sizes for scene scale %s', (sceneScale) => {
+    const html = render({ total: 1, items: [current] }, false, sceneScale)
+    const [, scale] = html.match(/transform="translate\([^)]+\) scale\(([^)]+)\)"/)
+    const [, headingSize] = html.match(/<text[^>]+font-size="([^"]+)"[^>]*>Current duties<\/text>/)
+    const [, titleSize] = html.match(/style="[^"]*font-size:([\d.]+)px;line-height:/)
+    const [, statusSize] = html.match(/data-maw-duty-status="" style="[^"]*font-size:([\d.]+)px"/)
+    const screenScale = Number(scale) * sceneScale
+    expect(Number(headingSize) * screenScale).toBeCloseTo(12)
+    expect(Number(titleSize) * screenScale).toBeCloseTo(12)
+    expect(Number(statusSize) * screenScale).toBeCloseTo(11)
+  })
+
   it('matches clipboard numbers, shows every ended role duty newest first and limits the result viewport', () => {
     livePage = page(
       row('oldest', 2, 'consumed', 1, { work_title: current.title }),

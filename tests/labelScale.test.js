@@ -75,6 +75,11 @@ describe('computeLabelScale — counter-scale that holds on-screen text size', (
     expect(computeLabelScale(0.5, 3)).toBe(2)  // 1/0.5  = 2 < 3 → uncapped
   })
 
+  it('bounds the Dashboard screen size while keeping the narrow-scene overlap guard', () => {
+    const sizes = [0.5, 0.8, 1, 1.1, 1.4, 2.5].map((scene) => scene * computeLabelScale(scene, LABEL_SCALE_MAX, 1.2))
+    expect(sizes).toEqual([0.75, 1, 1, 1.1, 1.2, 1.2])
+  })
+
   it('returns 1 (safe no-op) for a degenerate scale', () => {
     expect(computeLabelScale(0)).toBe(1)
     expect(computeLabelScale(-1)).toBe(1)

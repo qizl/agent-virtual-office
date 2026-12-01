@@ -100,6 +100,26 @@ describe('computeBubbleLayout — box width follows the measured text', () => {
 })
 
 describe('dashboard duty bubble lines', () => {
+  it.each([
+    ['流程协调 · 工作项已重开', '', 1, true],
+    ['', 'Assigned', 1, false],
+    ['正在验证', 'In progress', 2, false],
+    ['实现页面上下边距统一'.repeat(3), 'Awaiting receipt', 3, false],
+  ])('centers the text block in a %s dashboard bubble', (title, status, lineCount, below) => {
+    const layout = computeBubbleLayout(title, measure, status)
+    expect(layout.lines).toHaveLength(lineCount)
+    const html = renderToStaticMarkup(
+      <svg><BehaviorBubble x={0} y={0} message={title || status} layout={layout} below={below} instant /></svg>,
+    )
+    const [, bodyTop, height] = html.match(/<rect [^>]*\sy="([^"]+)"[^>]*\sheight="([^"]+)"/)
+    const [, firstBaseline] = html.match(/<text [^>]*\sy="([^"]+)"/)
+    expect(html).toContain('dominant-baseline="alphabetic"')
+    const upperPadding = Number(firstBaseline) - Number(bodyTop) - 8
+    const lowerPadding = Number(bodyTop) + Number(height) - Number(firstBaseline) - (lineCount - 1) * 14 - 2
+    expect(upperPadding).toBeGreaterThan(0)
+    expect(lowerPadding).toBe(upperPadding)
+  })
+
   it('left-aligns the title while centering the status on the next line', () => {
     const layout = computeBubbleLayout('Review changes', measure, 'Working')
     expect(layout.lines).toEqual(['Review changes', 'Working'])
@@ -149,6 +169,7 @@ describe('one font, two uses (REV-07 risk R2)', () => {
     expect(m, 'bubble text rendered').toBeTruthy()
     const family = m[2].replace(/&#x27;/g, "'")
     expect(BUBBLE_FONT).toBe(`${m[3]} ${m[1]}px ${family}`)
+    expect(html).toContain('dominant-baseline="middle"')
   })
 })
 

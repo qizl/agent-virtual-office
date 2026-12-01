@@ -11,18 +11,21 @@ import { findInspectorOpener, focusElement, restoreInspectorFocus } from './insp
 import { useDashboardActivity } from '../inference/dashboardActivity.js'
 import { detectIntegrationConfig } from '../systems/platformDetect.js'
 
-// POINT 2 follow-up: the inspector counter-scales so its small detail fonts (8–9px) stay readable
-// at ANY office scale. Only ONE inspector is ever open and it is clamped inside the viewBox, so it
-// has NO overlap constraint — instead of merely cancelling the shrink (net 1.0, which leaves the
-// 8px detail text at 8px) we aim for a CONSTANT readable on-screen size ≈ 1.6× native
-// (net = sceneScale × s = INSPECTOR_READ_TARGET), capped (×3) so the scaled panel still fits 800×560.
 const INSPECTOR_READ_TARGET = 1.6
 const INSPECTOR_SCALE_MAX = 3
+// Task records renders titles at 12 CSS px and statuses at 11 CSS px.
+const DASHBOARD_INSPECTOR_SCALE = 12 / CARD.type.row
+const DUTY_STATUS_FONT_SIZE = 11 / DASHBOARD_INSPECTOR_SCALE
 const DUTY_HISTORY_MAX_HEIGHT = 100
 const DUTY_ROW_HEIGHT = 18
 const DUTY_HISTORY_PREFETCH_PAGES = 2
 const RESULT_PHASES = new Set(['consumed', 'superseded', 'skipped'])
-const DUTY_LIST_STYLE = { color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row, lineHeight: 1.2 }
+const DUTY_LIST_STYLE = {
+  color: CARD.ink,
+  fontFamily: CARD.font,
+  fontSize: CARD.type.row,
+  lineHeight: `${CARD.type.row * 1.2}px`,
+}
 
 // Look & type come from the office palette (src/systems/officePalette.js → CARD), whose rules test
 // keeps the text readable. Status text is ink on purpose (palette rule R4): no STATUS_COLORS value
@@ -201,14 +204,15 @@ export default function AgentInspector() {
 
   // Panel dimensions — expand for metadata and activity rows
   const W = 200, H = contentBottomY + 16
-  // POINT 2: scale the whole popover by `s` so its text stays readable when the office is small.
-  // REV-01: placed above the agent and clamped (SCALED footprint) inside the live viewBox — the full
-  // 800×560 office or a panel crop — shrinking `s` only if the card could not fit there at all.
-  const readScale = Math.min(INSPECTOR_SCALE_MAX, Math.max(1, INSPECTOR_READ_TARGET / (sceneScale > 0 ? sceneScale : 1)))
+  const viewportScale = sceneScale > 0 ? sceneScale : 1
+  const readScale = Math.min(INSPECTOR_SCALE_MAX, dashboard
+    ? DASHBOARD_INSPECTOR_SCALE / viewportScale
+    : Math.max(1, INSPECTOR_READ_TARGET / viewportScale))
+  // Keep the scaled card inside the current viewBox, including panel crops.
   const { px, py, s } = placeInspector({ anchor: pos, W, H, scale: readScale, bounds: sceneBounds })
   const Hs = H * s
   // Local units per CSS pixel, for the corner radius (the outline uses a non-scaling stroke instead).
-  const netScale = s * (sceneScale > 0 ? sceneScale : 1)
+  const netScale = s * viewportScale
   const cornerR = CARD.cornerCssPx / netScale
   const showTitle = ({ currentTarget }) => {
     setTitleAnchor(currentTarget.scrollWidth > currentTarget.clientWidth ? currentTarget : null)
@@ -477,7 +481,8 @@ function DutyRow({ row, history = false, onTitleEnter, onTitleLeave }) {
       style={{ height: DUTY_ROW_HEIGHT, borderColor: CARD.line }}>
       <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title=""
         onPointerEnter={onTitleEnter} onPointerLeave={onTitleLeave}>{title}</div>
-      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status="" style={{ color: CARD.mutedInk }}>
+      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status=""
+        style={{ color: CARD.mutedInk, fontSize: DUTY_STATUS_FONT_SIZE }}>
         {status.map(({ key, tone }, index) => (
           <React.Fragment key={key}>
             {index > 0 && ' · '}

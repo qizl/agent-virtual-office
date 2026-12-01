@@ -27,12 +27,14 @@ function BehaviorBubble({ x, y, message, layout, dutyPhase, below = false, absX 
   const derived = useMemo(() => {
     const shownMessage = instant ? message : currentMsg
     if (!shownMessage) return null
-    return layout ?? computeBubbleLayout(shownMessage)
+    const content = layout ?? computeBubbleLayout(shownMessage)
+    const firstBaseline = instant ? centeredBubbleBaseline(content.lines) : BOX_HEIGHT / 2 + 1
+    return { ...content, firstBaseline }
   }, [currentMsg, instant, layout, message])
 
   if (!derived) return null
 
-  const { lines, boxW, boxH, titleLineCount } = derived
+  const { lines, boxW, boxH, titleLineCount, firstBaseline } = derived
   // #47 — horizontal edge clamp. The bubble renders in character-local coords centered on x, but
   // an agent at a far-left/right desk would draw a wide bubble PAST the scene's x-edge (the office
   // svg clips its viewBox), cutting the bubble off. When the parent supplies the agent's absolute
@@ -86,9 +88,9 @@ function BehaviorBubble({ x, y, message, layout, dutyPhase, below = false, absX 
       {/* Text */}
       <text
         x={textX}
-        y={by + BOX_HEIGHT / 2 + 1}
+        y={by + firstBaseline}
         textAnchor="middle"
-        dominantBaseline="middle"
+        dominantBaseline={instant ? 'alphabetic' : 'middle'}
         fontSize={BUBBLE_FONT_SIZE}
         fontFamily={BUBBLE_FONT_FAMILY}
         fontWeight={BUBBLE_FONT_WEIGHT}
@@ -138,15 +140,28 @@ function estimateBubbleText(s) {
   return w
 }
 
-// Real width in the bubble's font via canvas measureText (correct on every platform's fonts).
+// Width and glyph bounds in the same font as the SVG text.
 let measureCtx = null
-function measureBubbleText(s) {
-  if (typeof document === 'undefined') return estimateBubbleText(s)
+function measureBubbleMetrics(text) {
+  if (typeof document === 'undefined') return undefined
   if (measureCtx === null) {
     measureCtx = document.createElement('canvas').getContext('2d') || false
     if (measureCtx) measureCtx.font = BUBBLE_FONT
   }
-  return measureCtx ? measureCtx.measureText(s).width : estimateBubbleText(s)
+  return measureCtx ? measureCtx.measureText(text) : undefined
+}
+
+function measureBubbleText(s) {
+  return measureBubbleMetrics(s)?.width ?? estimateBubbleText(s)
+}
+
+function centeredBubbleBaseline(lines) {
+  const first = measureBubbleMetrics(lines[0])
+  const last = lines.length === 1 ? first : measureBubbleMetrics(lines.at(-1))
+  const ascent = first?.actualBoundingBoxAscent ?? 8
+  const descent = last?.actualBoundingBoxDescent ?? 2
+  // The additional box height is exactly the distance between the first and last baselines.
+  return (BOX_HEIGHT + ascent - descent) / 2
 }
 
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter

@@ -238,7 +238,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
             {agentList.map((agent) => {
               const ext = externalStatus[agent.id]
               return (
-                <div key={agent.id} className="flex items-center gap-0.5 shrink-0" title={`${charName(agent.id)}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
+                <div key={agent.id} className="flex items-center gap-0.5 shrink-0" title={`${charName(agent.id, isDashboard ? agent.maw : null)}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
                   <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: agent.color }} />
                   <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: STATUS_COLORS[agent.status] || '#888' }} aria-hidden="true" />
                 </div>
@@ -461,30 +461,34 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
           {String(hour).padStart(2, '0')}:{String(minute).padStart(2, '0')}
         </div>}
 
-        <div className="flex items-center gap-3 flex-1 overflow-x-auto">
-          {presence.rows.map(({ agent, ext, status }) => {
-            const name = charName(agent.id)
-            const label = ext ? agentLineLabel(ext, t) : behaviorLabel(agent.behavior)
-            return (
-              <div key={agent.id} className="flex items-center gap-1 shrink-0" title={`${name}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
-                <span className="inline-block w-2.5 h-2.5 rounded-full border border-white/50" style={{ backgroundColor: agent.color }} />
-                <span className="text-gray-700 dark:text-gray-200 font-medium">{name}</span>
-                <span className="text-gray-400 dark:text-gray-500">·</span>
-                {ext && blockedReasonGlyph(ext) && (
-                  <span aria-hidden="true" title={blockedReasonLabel(ext) || ''}>{blockedReasonGlyph(ext)}</span>
-                )}
-                <span className={ext ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-gray-500 dark:text-gray-400'}>{label}</span>
-                <span className="inline-block w-1.5 h-1.5 rounded-full ml-0.5" style={{ backgroundColor: STATUS_COLORS[status] || '#888' }} aria-hidden="true" />
-                <span className="sr-only">{status}</span>
+        {/* Anchor the text line independently of native scrollbar height. */}
+        <div className="relative min-w-0 flex-1 self-stretch">
+          <div data-office-presence-rail="" role="group" aria-label={t('aria.agentStatuses', 'Agent statuses')} tabIndex={0}
+            className="absolute inset-x-0 top-[calc(50%-0.5rem)] flex items-center gap-3 overflow-x-auto whitespace-nowrap leading-4 [scrollbar-width:thin]">
+            {presence.rows.map(({ agent, ext, status }) => {
+              const name = charName(agent.id, isDashboard ? agent.maw : null)
+              const label = ext ? agentLineLabel(ext, t) : behaviorLabel(agent.behavior)
+              return (
+                <div key={agent.id} className="flex items-center gap-1 shrink-0" title={`${name}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
+                  <span className="inline-block w-2.5 h-2.5 rounded-full border border-white/50" style={{ backgroundColor: agent.color }} />
+                  <span className="text-gray-700 dark:text-gray-200 font-medium">{name}</span>
+                  <span className="text-gray-400 dark:text-gray-500">·</span>
+                  {ext && blockedReasonGlyph(ext) && (
+                    <span aria-hidden="true" title={blockedReasonLabel(ext) || ''}>{blockedReasonGlyph(ext)}</span>
+                  )}
+                  <span className={ext ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-gray-500 dark:text-gray-400'}>{label}</span>
+                  <span className="inline-block w-1.5 h-1.5 rounded-full ml-0.5" style={{ backgroundColor: STATUS_COLORS[status] || '#888' }} aria-hidden="true" />
+                  <span className="sr-only">{status}</span>
+                </div>
+              )
+            })}
+            {presence.quietCount > 0 && (
+              <div className="flex items-center gap-1 shrink-0 text-gray-400 dark:text-gray-500" title={t('ui.quietAgentsTooltip', '{0} agents are quiet').replace('{0}', String(presence.quietCount))}>
+                <span className="inline-block w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
+                <span>{t('ui.quietAgents', '{0} quiet').replace('{0}', String(presence.quietCount))}</span>
               </div>
-            )
-          })}
-          {presence.quietCount > 0 && (
-            <div className="flex items-center gap-1 shrink-0 text-gray-400 dark:text-gray-500" title={t('ui.quietAgentsTooltip', '{0} agents are quiet').replace('{0}', String(presence.quietCount))}>
-              <span className="inline-block w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-              <span>{t('ui.quietAgents', '{0} quiet').replace('{0}', String(presence.quietCount))}</span>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {activeEvent && (

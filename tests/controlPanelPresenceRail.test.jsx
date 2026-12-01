@@ -72,18 +72,18 @@ async function renderControlPanelWithMockStore(overrides = {}) {
     STATUS_COLORS: statusColors,
     useOfficeStore: storeHook,
   }))
-  vi.doMock('../src/i18n', () => ({
+  vi.doMock('../src/i18n', async (importOriginal) => ({
     behaviorLabel: (behavior) => behavior,
-    charName: (id) => ({ dev: 'Developer' }[id] || id),
+    charName: (await importOriginal()).charName,
     t: (_key, fallback) => fallback,
     setLocale: () => {},
     availableLocales: () => ['en', 'zh-TW'],
     useLocale: () => 'en',
     eventName: (id) => id,
   }))
-  vi.doMock('../src/i18n.js', () => ({
+  vi.doMock('../src/i18n.js', async (importOriginal) => ({
     behaviorLabel: (behavior) => behavior,
-    charName: (id) => ({ dev: 'Developer' }[id] || id),
+    charName: (await importOriginal()).charName,
     t: (_key, fallback) => fallback,
     setLocale: () => {},
     availableLocales: () => ['en', 'zh-TW'],
@@ -159,6 +159,25 @@ describe('ControlPanel — presence rail render contract', () => {
     expect(wrapper).not.toContain('data-dashboard-controls')
     expect(html).toContain('09:05')
     expect(html).not.toContain('data-dashboard-clock')
+  })
+
+  it.each(['live', 'replay'])('uses numbered role names in the keyboard-scrollable Dashboard rail (%s)', async (mode) => {
+    const agents = Object.fromEntries([1, 2].map((number) => {
+      const key = `executor-${number}`
+      const id = `${key}~executor`
+      return [id, { id, status: 'working', behavior: 'typing', color: '#1D9E75', maw: { key, role: 'executor' } }]
+    }))
+    const { html } = await renderControlPanelWithMockStore({
+      integration: 'dashboard',
+      agents,
+      externalStatus: {},
+      dashboardHistory: mode === 'replay' ? { state: 'paused' } : undefined,
+    })
+    expect(html).toMatch(/<div[^>]*data-office-presence-rail=""[^>]*tabindex="0"/)
+    expect(html).toContain('>Executor 1</span>')
+    expect(html).toContain('>Executor 2</span>')
+    expect(html).toContain('title="Executor 2: typing"')
+    expect(html).not.toContain('>Executor</span>')
   })
 
   it.each([

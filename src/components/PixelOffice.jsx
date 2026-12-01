@@ -1051,14 +1051,14 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
   const setSceneScale = useOfficeStore((s) => s.setSceneScale)
   // POINT 2: read it back too, to counter-scale the top event/workflow banner (its text is tiny).
   const sceneScale = useOfficeStore((s) => s.sceneScale)
+  const measuredScale = sceneScale > 0 ? sceneScale : 1
+  const minTextScale = isDashboard ? 0 : 1
   // Keep the top event/workflow banner (a single fontSize-9 pill) at a constant readable on-screen
   // size (~1.4× native) as the office shrinks. No overlap concern (one banner at the top edge), so
   // a simple target/clamp; it scales around its top-centre so it grows downward.
-  const bannerScale = Math.min(2, Math.max(1, 1.4 / (sceneScale > 0 ? sceneScale : 1)))
-  // Secondary labels (zone names, desk nameplates) — keep legible at a constant ~1.6× native on
-  // screen as the office shrinks (capped so a tiny office doesn't blow them up). At desktop the
-  // scale is ~1, so the wide view is essentially unchanged.
-  const labelTextScale = Math.min(2.4, Math.max(1, 1.6 / (sceneScale > 0 ? sceneScale : 1)))
+  const bannerScale = Math.min(2, Math.max(minTextScale, 1.4 / measuredScale))
+  // Bound the Dashboard's room and desk text as the scene grows or shrinks.
+  const labelTextScale = Math.min(2.4, Math.max(minTextScale, 1.6 / measuredScale))
 
   const updateViewBox = useCallback(() => {
     if (!isPanel) return
