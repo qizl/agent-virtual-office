@@ -3,6 +3,11 @@
 @source "./";
 @source "../index.html";
 
+.maw-role-duty-list {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
 .maw-role-history-scroll {
   scrollbar-color: transparent transparent;
 }

@@ -335,7 +335,7 @@ export default function AgentInspector() {
             </text>}
             {currentHeight > 0 && (
               <foreignObject x={10} y={currentListY} width={W - 20} height={currentHeight}>
-                <div style={DUTY_LIST_STYLE}>
+                <div className="maw-role-duty-list overflow-hidden" style={DUTY_LIST_STYLE}>
                   {dutyFacts.items.map((item, index) => {
                     const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
                     const row = { ...item, work_title: title, status: item.phase }
@@ -354,7 +354,7 @@ export default function AgentInspector() {
             <HistoryViewport x={10} y={historyContentY} width={W - 20} height={historyHeight}>
               <div key={`${selectedAgent}:${pagedFrame?.step ?? ''}`} id={historyRegionId}
                 role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
-                className="maw-role-history-scroll h-full overflow-y-auto overscroll-contain pr-1"
+                className="maw-role-duty-list maw-role-history-scroll h-full overflow-y-auto overscroll-contain"
                 style={DUTY_LIST_STYLE}
                 onScroll={(event) => {
                   hideTitle()
