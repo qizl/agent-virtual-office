@@ -8,7 +8,7 @@ import { recurringInfo } from '../systems/recurringFailure'
 import { selectVisibleBubbles, mawBubbleDuty, BUBBLE_VISIBLE_CAP, BUBBLE_ROTATE_MS } from '../systems/bubbleVisibility.js'
 import { stepWalkFrame, walkFrameTiming } from '../systems/walkFrame.js'
 import { WALK_SPEED, WALK_FRAME_INTERVAL, DOOR_RETRY_MS, BEHAVIOR_STUCK_RETRIES, BEHAVIOR_STUCK_RETRY_MS, WATCHDOG_INTERVAL, WATCHDOG_TIMEOUT, shouldSkipBehaviorWatchdog, BLOCKED_FAMILY } from '../systems/constants.js'
-import BehaviorBubble, { shouldFlipBubbleBelow, isSpeakerOnScreen } from './BehaviorBubble'
+import BehaviorBubble, { computeBubbleLayout, shouldFlipBubbleBelow, isSpeakerOnScreen } from './BehaviorBubble'
 import OneShotSmil from './OneShotSmil.jsx'
 import { shouldShakeDesk } from '../systems/eventJuice.js'
 import { pickPokeReaction, pickQuipIndex } from '../systems/pokeReaction.js'
@@ -845,6 +845,12 @@ function AgentCharacter({ agent }) {
     }).has(id)
   })
   const duty = dashboard ? mawBubbleDuty(agentState) : null
+  const dutyTitle = duty?.title?.trim() ?? ''
+  const dutyProgress = duty ? t(`maw.dutyPhase.${duty.phase}`) : ''
+  const dutyBubbleLayout = useMemo(
+    () => dutyProgress ? computeBubbleLayout(dutyTitle, undefined, dutyProgress) : null,
+    [dutyTitle, dutyProgress],
+  )
 
   const timerRef = useRef(null)
   const pathRef = useRef([])
@@ -1925,12 +1931,10 @@ function AgentCharacter({ agent }) {
         {/* Bubble grows in place too (anchored at its -68 origin). At labelScale 1 this is
             identical to the prior `<BehaviorBubble x={0} y={-68}/>` directly under scale(1/1.35).
             FLIP-BELOW: an agent near the office top (e.g. the Gatekeeper at the top wall) would draw
-            its above-the-head bubble past the SVG's top edge and get clipped. The bubble's projected
-            top is pos.y − 68 − 34·labelScale; when that crosses the VISIBLE top (y=0, or the panel
-            crop's top — REV-02) we anchor it just below the agent (+6) and flip the tail up so the
+            its above-the-head bubble past the SVG's top edge and get clipped. When the bubble
+            crosses the visible top we anchor it just below the agent (+6) and flip the tail up so the
             whole bubble stays inside the scene. Rule + orphan guard: shouldFlipBubbleBelow. */}
         {(() => {
-          const below = shouldFlipBubbleBelow({ posX: pos.x, posY: pos.y, labelScale, sceneMinX, sceneMinY, sceneW })
           // AVO-158: a live poke quip momentarily PREEMPTS the ambient bubble (reuses the same
           // slot → no overlap, inherits edge-clamping). When a quip is showing, mark the group
           // as a polite live region so the acknowledge is announced once (reaction bob is
@@ -1943,11 +1947,13 @@ function AgentCharacter({ agent }) {
           const offScreenSpeaker = !isSpeakerOnScreen({ posX: pos.x, posY: pos.y, sceneMinX, sceneMinY, sceneW, sceneH })
             && !BLOCKED_FAMILY.has(state.status)
           let bubbleMsg = null
-          const showDuty = dashboard && bubbleVisible && !offScreenSpeaker && duty
+          const showDuty = dashboard && bubbleVisible && !offScreenSpeaker && !mawStale && duty
+          const layout = showDuty ? dutyBubbleLayout : null
           if (!offScreenSpeaker && !(dashboard && mawStale)) {
-            if (dashboard && bubbleVisible) bubbleMsg = showDuty ? duty.title : pokeQuip || state.bubble
+            if (dashboard && bubbleVisible) bubbleMsg = showDuty ? dutyTitle || dutyProgress : pokeQuip || state.bubble
             if (!dashboard) bubbleMsg = pokeQuip || (bubbleVisible ? state.bubble : null)
           }
+          const below = shouldFlipBubbleBelow({ posX: pos.x, posY: pos.y, labelScale, sceneMinX, sceneMinY, sceneW, bubbleHeight: layout?.boxH })
           return (
             <g transform={`translate(0, ${below ? 6 : -68}) scale(${labelScale})`}
               data-maw-duty-bubble={showDuty ? duty.phase : undefined}
@@ -1958,7 +1964,7 @@ function AgentCharacter({ agent }) {
                   the char's 1.35 scale is undone above) so the bubble self-clamps horizontally and
                   far-left/right desks no longer clip the bubble at the office edge. */}
               <BehaviorBubble x={0} y={0} below={below} message={bubbleMsg}
-                suffix={showDuty ? ` · ${t(`maw.dutyPhase.${duty.phase}`)}` : undefined}
+                layout={layout}
                 instant={dashboard} absX={pos.x} scale={labelScale} sceneMinX={sceneMinX} sceneW={sceneW} />
             </g>
           )

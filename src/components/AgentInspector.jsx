@@ -3,10 +3,13 @@ import { useOfficeStore, STATUS_COLORS } from '../systems/store'
 import { charName, behaviorLabel, t, useLocale } from '../i18n'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
+import { clipboardDutyTitle } from '../utils/activityFeedLabel'
 import { buildAgentInspectorMeta, inspectorTaskLabel, placeInspector, stateDurationLabel } from './agentInspectorModel'
 import { CARD } from '../systems/officePalette'
 import { findInspectorOpener, focusElement, restoreInspectorFocus } from './inspectorFocus'
 import { fitBubbleText } from './BehaviorBubble.jsx'
+import { useDashboardActivity } from '../inference/dashboardActivity.js'
+import { detectIntegrationConfig } from '../systems/platformDetect.js'
 
 // POINT 2 follow-up: the inspector counter-scales so its small detail fonts (8–9px) stay readable
 // at ANY office scale. Only ONE inspector is ever open and it is clamped inside the viewBox, so it
@@ -15,6 +18,10 @@ import { fitBubbleText } from './BehaviorBubble.jsx'
 // (net = sceneScale × s = INSPECTOR_READ_TARGET), capped (×3) so the scaled panel still fits 800×560.
 const INSPECTOR_READ_TARGET = 1.6
 const INSPECTOR_SCALE_MAX = 3
+const DUTY_HISTORY_MAX_HEIGHT = 100
+const DUTY_HISTORY_ROW_HEIGHT = 30
+const DUTY_HISTORY_PREFETCH_PAGES = 2
+const RESULT_PHASES = new Set(['consumed', 'superseded', 'skipped'])
 
 // Look & type come from the office palette (src/systems/officePalette.js → CARD), whose rules test
 // keeps the text readable. Status text is ink on purpose (palette rule R4): no STATUS_COLORS value
@@ -36,6 +43,13 @@ export default function AgentInspector() {
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const stale = useOfficeStore((s) => s.integration === 'dashboard'
     && (s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale)))
+  const replay = useOfficeStore((s) => Boolean(s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history))
+  const replayDuties = useOfficeStore((s) => replay ? s.mawMeta?.duty_list : null)
+  const revision = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && !replay
+    ? s.mawMeta?.duty_revision ?? s.mawMeta?.seq ?? null : null)
+  const binding = useMemo(() => detectIntegrationConfig(), [])
+  const memberId = dashboard ? agent?.maw?.key : null
+  const paging = useDashboardActivity(binding, Boolean(memberId) && !replay && !stale, revision)
   const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history
     ? s.dashboardHistoryPresentation?.agents?.[s.selectedAgent]?.position : undefined)
   const ext = useOfficeStore((s) => s.selectedAgent ? s.externalStatus[s.selectedAgent] : null)
@@ -94,6 +108,26 @@ export default function AgentInspector() {
     if (!selectedAgent) return { doneToday: 0, mood: 'normal', activeWorkflow: null }
     return buildAgentInspectorMeta(dailyDoneLedger, selectedAgent, mood, activeWorkflow)
   }, [activeWorkflow, dailyDoneLedger, mood, selectedAgent])
+  const dutyHistory = replay ? replayDuties : paging.page
+  const dutyFacts = dashboard ? agent?.maw?.duty_facts : null
+  const currentIds = useMemo(() => new Set(dutyFacts?.items.map((item) => item.id)), [dutyFacts])
+  const roleResults = useMemo(() => dutyHistory?.rows.filter((row) => row.actor_member_id === memberId
+    && RESULT_PHASES.has(row.status) && !currentIds.has(row.id)) ?? [], [dutyHistory, memberId, currentIds])
+  const loadOlder = memberId && !replay && !stale ? paging.loadMore : null
+  const cursor = dutyHistory?.next
+  const resultCount = roleResults.length
+  const prefetched = useRef({ memberId: null, cursors: new Set() })
+  useEffect(() => {
+    if (prefetched.current.memberId !== memberId || replay || stale) {
+      prefetched.current = { memberId, cursors: new Set() }
+    }
+    const cursors = prefetched.current.cursors
+    if (!cursor || !loadOlder || paging.loading || cursors.has(cursor)
+      || cursors.size >= DUTY_HISTORY_PREFETCH_PAGES
+      || resultCount * DUTY_HISTORY_ROW_HEIGHT >= DUTY_HISTORY_MAX_HEIGHT) return
+    cursors.add(cursor)
+    loadOlder()
+  }, [memberId, replay, stale, cursor, loadOlder, paging.loading, resultCount])
 
   if (!selectedAgent || !agent) return null
 
@@ -103,7 +137,12 @@ export default function AgentInspector() {
   // AVO-169: inline "how long" for the actionable waiting states (honest, real changedAt, ≥30s only).
   const stateSince = stateDurationLabel(status, ext?.changedAt, now)
   const currentBehavior = behaviorLabel(agent.behavior)
-  const dutyFacts = dashboard ? agent.maw?.duty_facts : null
+  const latestResult = dutyFacts?.recent
+  const fallbackResult = !dutyHistory && latestResult && RESULT_PHASES.has(latestResult.phase)
+    && (!latestResult.id || !currentIds.has(latestResult.id)) ? {
+      id: latestResult.id, seq: latestResult.seq, work_title: latestResult.title, status: latestResult.phase,
+      verdict: latestResult.verdict, updated_at: latestResult.consumed_at ?? latestResult.at,
+    } : null
   const task = dutyFacts ? null : inspectorTaskLabel(ext)
   const color = agent.color || '#888'
   const detailRows = [
@@ -144,14 +183,22 @@ export default function AgentInspector() {
       ? t('maw.pendingDuties', 'Awaiting receipt')
       : t('maw.currentDuties', 'Current duties')
     dutyRows.push({ label: `${label} (${dutyFacts.total})`, kind: 'heading' })
-    for (const item of dutyFacts.items) dutyRows.push(...dutyDetailRows(item, locale))
-    if (dutyFacts.recent) {
-      dutyRows.push({ label: t('maw.recentResult', 'Recent result'), kind: 'heading' })
-      dutyRows.push(...dutyDetailRows(dutyFacts.recent, locale))
+    for (const item of dutyFacts.items) {
+      const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
+      dutyRows.push(...dutyDetailRows(item, title, locale))
     }
   }
   const dutyStartY = contentBottomY + 17
   if (dutyRows.length > 0) contentBottomY = dutyStartY + (dutyRows.length - 1) * 12
+  const retryHistory = !replay && !stale ? paging.retry : null
+  const historyLoading = !replay && !stale && paging.loading && !paging.error
+  const historyNote = dutyHistory?.coverage === 'partial' ? t('activityFeed.dashboardPartial') : null
+  const historyStartY = contentBottomY + 15
+  const historyContentY = historyStartY + 3
+  const historyHeight = Math.min(DUTY_HISTORY_MAX_HEIGHT, Math.max(1, roleResults.length) * DUTY_HISTORY_ROW_HEIGHT
+    + (historyNote ? 14 : 0) + (loadOlder || retryHistory ? 22 : 0))
+  const showDutyHistory = Boolean(memberId && (dutyHistory || fallbackResult || historyLoading || retryHistory))
+  if (showDutyHistory) contentBottomY = historyContentY + historyHeight - 6
 
   // Panel dimensions — expand for metadata and activity rows
   const W = 200, H = contentBottomY + 16
@@ -275,7 +322,7 @@ export default function AgentInspector() {
               const rowY = dutyStartY + i * 12
               const strong = row.kind === 'heading' || row.kind === 'title'
               return (
-                <g key={i} data-maw-duty-row={row.kind}>
+                <g key={i} data-maw-duty-row={row.kind} data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}>
                   {row.title && <title>{row.title}</title>}
                   <text x={10} y={rowY} fontSize={CARD.type.row} fontFamily={CARD.font}
                     fontWeight={strong ? '600' : undefined} fill={strong ? CARD.ink : CARD.mutedInk}>
@@ -288,8 +335,58 @@ export default function AgentInspector() {
             })}
           </g>
         )}
+        {showDutyHistory && (
+          <g data-maw-duty-history="">
+            <text x={10} y={historyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
+              {t('maw.recentResult', 'Recent result')}
+            </text>
+            <foreignObject key={selectedAgent} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
+              <div tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
+                className="h-full overflow-y-auto overscroll-contain pr-1"
+                style={{ color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row }}
+                onScroll={loadOlder ? (event) => {
+                  const list = event.currentTarget
+                  if (!historyLoading && list.scrollHeight - list.scrollTop - list.clientHeight < 20) loadOlder()
+                } : undefined}>
+                {historyNote && <div className="py-0.5" style={{ color: CARD.mutedInk }}>{historyNote}</div>}
+                {roleResults.length ? roleResults.map((row) => <DutyHistoryRow key={row.id} row={row} locale={locale} />) : fallbackResult ? (
+                  <DutyHistoryRow row={fallbackResult} locale={locale} />
+                ) : (
+                  <div className="py-1" style={{ color: CARD.mutedInk }}>
+                    {t(historyLoading ? 'activityFeed.loading' : loadOlder ? 'maw.recentResultMore'
+                      : dutyHistory?.coverage === 'complete' ? 'maw.recentResultEmpty' : 'activityFeed.dashboardUnavailable')}
+                  </div>
+                )}
+                {(loadOlder || retryHistory) && (
+                  <button type="button" className="block w-full rounded border px-1 py-0.5 text-left"
+                    onClick={retryHistory || loadOlder} disabled={historyLoading}>
+                    {t(historyLoading ? 'activityFeed.loading' : retryHistory ? 'activityFeed.retry' : 'activityFeed.loadOlder')}
+                  </button>
+                )}
+              </div>
+            </foreignObject>
+          </g>
+        )}
       </g>
     </g>
+  )
+}
+
+function DutyHistoryRow({ row, locale }) {
+  const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `maw.dutyPhase.${row.status}`
+  const verdict = row.verdict && row.status === 'consumed'
+    ? t(`maw.reviewVerdict.${row.verdict}`) : null
+  const timestamp = row.updated_at ?? row.created_at
+  const title = clipboardDutyTitle(row.seq, row.work_title)
+  return (
+    <div data-maw-duty-history-row={row.status} data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}
+      className="border-b py-1 last:border-0" style={{ borderColor: CARD.line }}>
+      <div className="truncate font-semibold" title={title}>{title}</div>
+      <div className="flex justify-between gap-1" style={{ color: CARD.mutedInk }}>
+        <span>{t(phaseKey)}{verdict ? ` · ${verdict}` : ''}</span>
+        <time dateTime={timestamp} className="shrink-0" title={timestamp}>{recordedTime(timestamp, locale)}</time>
+      </div>
+    </div>
   )
 }
 
@@ -300,10 +397,11 @@ function recordedTime(value, locale) {
     : null
 }
 
-function dutyDetailRows(item, locale) {
+function dutyDetailRows(item, workTitle, locale) {
   const phaseTime = item.phase === 'consumed' ? item.consumed_at ?? item.at : item.at
+  const title = clipboardDutyTitle(item.seq, workTitle)
   const rows = [
-    { label: fitBubbleText(item.title, 172), title: item.title, kind: 'title' },
+    { label: fitBubbleText(title, 172), title, kind: 'title', id: item.id, seq: item.seq },
     { label: t(`maw.dutyPhase.${item.phase}`), time: recordedTime(phaseTime, locale), kind: 'phase' },
   ]
   if (item.verdict) rows.push({ label: t(`maw.reviewVerdict.${item.verdict}`), kind: 'review' })

@@ -27,6 +27,8 @@
     "currentDuties": "目前職責",
     "pendingDuties": "待接收",
     "recentResult": "近期回報",
+    "recentResultEmpty": "此角色沒有已記錄的回報",
+    "recentResultMore": "載入較早的記錄以查看此角色的回報",
     "dutyPhase": {
       "assigned": "已派發",
       "entered": "進行中",

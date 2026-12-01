@@ -84,8 +84,8 @@ export function recordedDutyUpdates(step) {
 
 function validDutyFact(item) {
   if (!allowedKeys(item, ['title', 'phase', 'at', 'verdict', 'consumed_at'])
-    || typeof item.title !== 'string' || !item.title.trim()
-    || item.title.length > 180 || [...item.title].length > 90
+    || (item.title !== undefined && (typeof item.title !== 'string'
+      || item.title.length > 180 || [...item.title].length > 90))
     || !DUTY_PHASES.includes(item.phase)
     || (item.verdict !== undefined && !['pass', 'fail'].includes(item.verdict))) return false
   const at = recordedTimeMicros(item.at)
@@ -93,11 +93,22 @@ function validDutyFact(item) {
   return at !== null && received !== null && received >= at
 }
 
-function normalizeDutyFacts(facts) {
+function normalizeDutyFact(fact, reference) {
+  const { title, ...details } = fact
+  const normalized = title?.trim() ? fact : details
+  if (!exactKeys(reference, ['id', 'seq']) || !roleRecordId(reference.id)
+    || !Number.isSafeInteger(reference.seq) || reference.seq < 1) return normalized
+  return { ...normalized, id: reference.id, seq: reference.seq }
+}
+
+function normalizeDutyFacts(facts, references) {
   if (!allowedKeys(facts, ['total', 'items', 'recent']) || !integer(facts.total)
     || !Array.isArray(facts.items) || facts.items.length > Math.min(facts.total, MAX_DUTY_ITEMS)) return null
+  const refs = allowedKeys(references, ['items', 'recent']) && Array.isArray(references.items)
+    && references.items.length === facts.items.length ? references : null
   const recent = validDutyFact(facts.recent) && facts.recent.consumed_at !== undefined ? facts.recent : null
-  return { total: facts.total, items: facts.items.filter(validDutyFact), ...(recent && { recent }) }
+  const items = facts.items.flatMap((item, index) => validDutyFact(item) ? [normalizeDutyFact(item, refs?.items[index])] : [])
+  return { total: facts.total, items, ...(recent && { recent: normalizeDutyFact(recent, refs?.recent) }) }
 }
 
 /** The /7 producer proves assignment and operation ownership. The consumer fences its shape and roster. */
@@ -145,8 +156,8 @@ export function normalizeDashboardSnapshot(snapshot) {
   if (hasDutyFacts) {
     normalized.members = snapshot.members.map((member) => {
       if (!Object.hasOwn(member, 'duty_facts')) return member
-      const { duty_facts, ...base } = member
-      const facts = normalizeDutyFacts(duty_facts)
+      const { duty_facts, duty_refs, ...base } = member
+      const facts = normalizeDutyFacts(duty_facts, duty_refs)
       return facts ? { ...base, duty_facts: facts } : base
     })
   }

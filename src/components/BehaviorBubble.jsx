@@ -1,6 +1,10 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 
-function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
+const BOX_HEIGHT = 26
+const LINE_SPACING = 14
+const TAIL_GAP = 8
+
+function BehaviorBubble({ x, y, message, layout, below = false, absX = null, scale = 1, sceneMinX = 0, sceneW = 800, edgePad = 4, instant = false }) {
   const [visible, setVisible] = useState(false)
   const [currentMsg, setCurrentMsg] = useState(message)
   const fadeTimerRef = useRef(null)
@@ -19,21 +23,15 @@ function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null
     return () => { if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current) }
   }, [message, instant])
 
-  // Derive display text + box width ONCE per message. Without this memo the three
-  // surrogate-cleaning regexes and the width fitting (a few canvas measureText calls)
-  // re-ran on every render — and BehaviorBubble re-renders on every x/y change while
-  // its parent AgentCharacter walks (~30fps). The result depends only on currentMsg,
-  // which changes a few times per minute, so x/y movement must not retrigger it.
   const derived = useMemo(() => {
     const shownMessage = instant ? message : currentMsg
     if (!shownMessage) return null
-    return computeBubbleLayout(shownMessage, undefined, suffix)
-  }, [currentMsg, instant, message, suffix])
+    return layout ?? computeBubbleLayout(shownMessage)
+  }, [currentMsg, instant, layout, message])
 
   if (!derived) return null
 
-  const { displayMsg, boxW } = derived
-  const boxH = 26
+  const { lines, boxW, boxH } = derived
   // #47 — horizontal edge clamp. The bubble renders in character-local coords centered on x, but
   // an agent at a far-left/right desk would draw a wide bubble PAST the scene's x-edge (the office
   // svg clips its viewBox), cutting the bubble off. When the parent supplies the agent's absolute
@@ -51,7 +49,7 @@ function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null
   // `below`: for agents at the very top of the office, the default (above-the-head) bubble draws
   // past the SVG's top edge and gets clipped. The parent flips it BELOW the agent and the tail
   // points up instead of down.
-  const by = below ? y + 8 : y - boxH - 8
+  const by = below ? y + TAIL_GAP : y - boxH - TAIL_GAP
   const tailBaseY = below ? by : by + boxH         // edge of the box the tail grows from
   const tailTipY = below ? by - 6 : by + boxH + 6  // the pointed tip (toward the agent)
 
@@ -87,7 +85,7 @@ function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null
       {/* Text */}
       <text
         x={textX}
-        y={by + boxH / 2 + 1}
+        y={by + BOX_HEIGHT / 2 + 1}
         textAnchor="middle"
         dominantBaseline="middle"
         fontSize={BUBBLE_FONT_SIZE}
@@ -95,7 +93,7 @@ function BehaviorBubble({ x, y, message, suffix = '', below = false, absX = null
         fontWeight={BUBBLE_FONT_WEIGHT}
         fill="#333"
       >
-        {displayMsg}
+        {lines.map((line, i) => <tspan key={i} x={textX} dy={i ? LINE_SPACING : undefined}>{line}</tspan>)}
       </text>
     </g>
   )
@@ -171,9 +169,25 @@ export function fitBubbleText(text, budget = BUBBLE_TEXT_BUDGET, measure = measu
   return kept + '…'
 }
 
-// Pure layout derivation — extracted so the memo body stays small and the text-fitting work is
-// unambiguously a function of the message string alone.
-export function computeBubbleLayout(currentMsg, measure = measureBubbleText, suffix = '') {
+function wrapBubbleTitle(title, measure) {
+  if (measure(title) <= BUBBLE_TEXT_BUDGET) return [title]
+  const characters = graphemes(title)
+  let end = 0
+  while (end < characters.length && measure(characters.slice(0, end + 1).join('')) <= BUBBLE_TEXT_BUDGET) end++
+  const first = characters.slice(0, end).join('')
+  const remainder = characters.slice(end).join('').trim()
+  const space = first.lastIndexOf(' ')
+  const canBreakAtSpace = space > 0 && measure(first.slice(0, space)) >= BUBBLE_TEXT_BUDGET * 0.65
+  if (canBreakAtSpace && !/\s/u.test(characters[end])) {
+    const remainingWords = title.slice(space + 1).trim()
+    if (measure(remainingWords) <= BUBBLE_TEXT_BUDGET || measure(remainder) > BUBBLE_TEXT_BUDGET) {
+      return [first.slice(0, space), fitBubbleText(remainingWords, BUBBLE_TEXT_BUDGET, measure)]
+    }
+  }
+  return [first.trimEnd(), fitBubbleText(remainder, BUBBLE_TEXT_BUDGET, measure)]
+}
+
+export function computeBubbleLayout(currentMsg, measure = measureBubbleText, status = '') {
   // Clean garbled characters: U+FFFD and unpaired surrogates only.
   // Full surrogate range strip destroyed non-BMP emoji (\uD83D\uDE80 etc.) \u2014 keep paired surrogates.
   const cleanMsg = currentMsg
@@ -181,9 +195,14 @@ export function computeBubbleLayout(currentMsg, measure = measureBubbleText, suf
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')   // lone high surrogate
     .replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')  // lone low surrogate
 
-  const titleBudget = BUBBLE_TEXT_BUDGET - (suffix ? measure(suffix) : 0)
-  const displayMsg = fitBubbleText(cleanMsg, titleBudget, measure) + suffix
-  return { displayMsg, boxW: Math.max(Math.ceil(measure(displayMsg)) + BOX_PADDING, BOX_MIN) }
+  const lines = status
+    ? [...(cleanMsg.trim() ? wrapBubbleTitle(cleanMsg.trim(), measure) : []), fitBubbleText(status, BUBBLE_TEXT_BUDGET, measure)]
+    : [fitBubbleText(cleanMsg, BUBBLE_TEXT_BUDGET, measure)]
+  return {
+    lines,
+    boxW: Math.max(Math.ceil(Math.max(...lines.map(measure))) + BOX_PADDING, BOX_MIN),
+    boxH: BOX_HEIGHT + (lines.length - 1) * LINE_SPACING,
+  }
 }
 
 // #47 — pure horizontal-edge shift (local units) so a bubble centered on an agent at absolute scene
@@ -196,16 +215,16 @@ export function computeBubbleLayout(currentMsg, measure = measureBubbleText, suf
 //   the agent). Solve each edge for shift, then pick the value closest to 0 (no shift) that satisfies
 //   both — pushing right when it would clip the left edge, left when it would clip the right.
 // FLIP-BELOW (2026-09-19 review, REV-02): the above-the-head bubble's projected top is
-// posY − 68 − 34·labelScale (scene units). When that crosses the VISIBLE top (+6px) the parent anchors
+// posY − 68 − (bubble height + tail gap)·labelScale. When that crosses the VISIBLE top (+6px) the parent anchors
 // the bubble just below the agent instead. `sceneMinY` is 0 in the default office and the crop's top
 // in panel mode (e.g. 135) — testing against a literal 6 let top-aisle agents (y≈176–180) draw their
 // whole bubble above a panel crop. Orphan guard (both axes): an agent whose anchor is itself outside
 // the visible crop — above its top, or beyond its left/right edge (meeting-room chairs at x 645–765
 // lie right of every panel crop) — is not on screen, and flipping would pull its speech into view
 // with no visible speaker (ADR-007: the bubble is that agent's voice), so it keeps the default placement.
-export function shouldFlipBubbleBelow({ posX, posY, labelScale = 1, sceneMinX = 0, sceneMinY = 0, sceneW = 800 }) {
+export function shouldFlipBubbleBelow({ posX, posY, labelScale = 1, sceneMinX = 0, sceneMinY = 0, sceneW = 800, bubbleHeight = BOX_HEIGHT }) {
   if (!isInsideX(posX, sceneMinX, sceneW) || !(posY >= sceneMinY)) return false
-  const bubbleTopAbove = posY - 68 - 34 * labelScale
+  const bubbleTopAbove = posY - 68 - (bubbleHeight + TAIL_GAP) * labelScale
   return bubbleTopAbove < sceneMinY + 6
 }
 

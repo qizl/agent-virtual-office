@@ -27,6 +27,8 @@
     "currentDuties": "Current duties",
     "pendingDuties": "Awaiting receipt",
     "recentResult": "Recent result",
+    "recentResultEmpty": "No recorded results for this role",
+    "recentResultMore": "Load older records to find earlier results for this role",
     "dutyPhase": {
       "assigned": "Assigned",
       "entered": "In progress",

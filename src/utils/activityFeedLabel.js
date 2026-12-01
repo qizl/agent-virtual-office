@@ -28,6 +28,12 @@ function isWorkNote(base) {
   return isPlainNote(base) && /(?:^|[-_.])(?:worklog|product-audit)(?:[-_.]|$)/i.test(base)
 }
 
+export function clipboardDutyTitle(seq, title) {
+  const number = seq == null ? '—' : String(seq).padStart(2, '0')
+  if (title?.trim()) return `${number} ${title}`
+  return seq == null ? number : `${number} —`
+}
+
 export function activityFeedMessage(entry, options = {}) {
   const { t = (_key, fallback) => fallback, eventName = (id) => id } = options || {}
   if (!entry) return { text: '', title: null }

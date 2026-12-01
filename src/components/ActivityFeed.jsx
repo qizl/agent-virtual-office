@@ -7,7 +7,7 @@ import { useDashboardActivity } from '../inference/dashboardActivity.js'
 import { detectIntegrationConfig } from '../systems/platformDetect.js'
 import { formatTimeAgo } from '../utils/formatTime'
 import { useNowTick, NOW_TICK_MS } from '../utils/useNowTick'
-import { activityFeedMessage } from '../utils/activityFeedLabel'
+import { activityFeedMessage, clipboardDutyTitle } from '../utils/activityFeedLabel'
 
 const typeIcons = {
   event: '🎪',
@@ -190,7 +190,7 @@ function TaskDutyEntry({ entry }) {
   const verdict = entry.verdict && !['superseded', 'skipped'].includes(entry.status) ? entry.verdict : null
   const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : dutyPhaseLabel(entry.status)
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
-  const title = `${String(entry.seq).padStart(2, '0')} ${entry.work_title}`
+  const title = clipboardDutyTitle(entry.seq, entry.work_title)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,22%)_7rem] items-center gap-x-2 border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
       data-dashboard-duty={entry.status}>

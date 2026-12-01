@@ -283,17 +283,25 @@ describe('Dashboard duty presentation', () => {
     <AgentCharacter agent={{ id: key, color: '#BA7517' }} />
     <AgentInspector />
   </svg>)
+  const bubbleLines = (html) => Array.from(
+    html.match(/data-maw-duty-bubble="[^"]+"[^>]*>.*?<\/text>/)?.[0].matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g) ?? [],
+    ([, text]) => text,
+  )
 
   it('uses new duty facts immediately during movement and shows the role number', () => {
     fakeState = frame([{ title: 'Review', phase: 'entered', at }])
     const entered = render()
-    expect(entered).toContain('Review · In progress')
+    expect(bubbleLines(entered)).toEqual(['Review', 'In progress'])
     expect(entered).toContain('Reviewer 2')
     expect(entered).not.toContain('Old animation line')
     fakeState = frame([{ title: 'Review', phase: 'submitted', at }])
     const submitted = render()
-    expect(submitted).toContain('· Awaiting receipt')
-    expect(submitted).not.toContain('· In progress')
+    expect(bubbleLines(submitted)).toEqual(['Review', 'Awaiting receipt'])
+  })
+
+  it('renders a duty without a title as a single status line', () => {
+    fakeState = frame([{ phase: 'entered', at }])
+    expect(bubbleLines(render())).toEqual(['In progress'])
   })
 
   it('keeps review failure and received status visible as separate recorded facts', () => {
@@ -302,7 +310,7 @@ describe('Dashboard duty presentation', () => {
       dashboardHistory: { position_ms: 9000 },
     })
     const received = render()
-    expect(received).toContain('Review · Received')
+    expect(bubbleLines(received)).toEqual(['Review', 'Received'])
     expect(received).toContain('Current duties (0)')
     expect(received).toContain('Recent result')
     expect(received).toContain('Review failed')
@@ -311,7 +319,7 @@ describe('Dashboard duty presentation', () => {
       dashboardHistory: { position_ms: 0 },
     })
     const rewind = render()
-    expect(rewind).toContain('Review · Assigned')
+    expect(bubbleLines(rewind)).toEqual(['Review', 'Assigned'])
     expect(rewind).not.toContain('Review failed')
     expect(rewind).not.toContain('Received')
   })

@@ -50,6 +50,30 @@ describe('Optional /7 dashboard facts', () => {
     expect(clean.role_handoffs).toMatchObject({ coverage: 'partial', events: [event], active_duty_ids: ['duty-1'] })
   })
 
+  it('adds canonical duty references by position and keeps facts with missing or invalid references', () => {
+    const source = (items, refs) => snapshot({
+      members: [{ ...members[0], duty_facts: { total: items.length, items }, duty_refs: refs }, members[1]],
+    })
+    const identity = { id: 'duty-9', seq: 9 }
+    const clean = normalizeDashboardSnapshot(source([{ ...fact, at: 'invalid' }, fact], { items: [null, identity] }))
+    expect(clean.members[0].duty_facts.items).toEqual([{ ...fact, ...identity }])
+    expect(clean.members[0]).not.toHaveProperty('duty_refs')
+    expect(normalizeDashboardSnapshot(source([fact], { items: [{ ...identity, seq: 0 }] })).members[0].duty_facts.items)
+      .toEqual([fact])
+    expect(normalizeDashboardSnapshot(source([fact], { items: [null, identity] })).members[0].duty_facts.items)
+      .toEqual([fact])
+  })
+
+  it('keeps valid status-only duty facts when the title is absent or empty', () => {
+    const { title, ...statusOnly } = fact
+    const newFrame = snapshot({
+      members: [{ ...members[0], duty_facts: { total: 3, items: [
+        statusOnly, { ...statusOnly, title: '  ' }, { ...statusOnly, title: 42 },
+      ] } }, members[1]],
+    })
+    expect(normalizeDashboardSnapshot(newFrame).members[0].duty_facts.items).toEqual([statusOnly, statusOnly])
+  })
+
   it('discards duplicate, conflicting, future, and reopened handoff events without suppressing valid members', () => {
     const newFrame = snapshot({ role_handoffs: windowOf([
       event, { ...event, consumed_at: consumedAt },

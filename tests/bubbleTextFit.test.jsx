@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import BehaviorBubble, {
-  computeBubbleLayout, fitBubbleText, BUBBLE_TEXT_BUDGET, BUBBLE_FONT,
+  computeBubbleLayout, fitBubbleText, shouldFlipBubbleBelow, BUBBLE_TEXT_BUDGET, BUBBLE_FONT,
 } from '../src/components/BehaviorBubble.jsx'
 
 // 2026-09-19 review, REV-07 — bubbles were cut at a fixed 16 CHARACTERS. Sixteen CJK characters are
@@ -76,8 +76,8 @@ describe('fitBubbleText — width budget, not character count (REV-07)', () => {
 
 describe('computeBubbleLayout — box width follows the measured text', () => {
   it('box = measured display width + 18, floored at 48', () => {
-    const { displayMsg, boxW } = computeBubbleLayout('forgot a semicolon', measure)
-    expect(displayMsg).toBe('forgot a semicolon')
+    const { lines, boxW } = computeBubbleLayout('forgot a semicolon', measure)
+    expect(lines).toEqual(['forgot a semicolon'])
     expect(boxW).toBe(Math.ceil(measure('forgot a semicolon')) + 18)
     expect(computeBubbleLayout('ok', measure).boxW).toBe(48)
   })
@@ -88,14 +88,47 @@ describe('computeBubbleLayout — box width follows the measured text', () => {
   })
 
   it('still strips U+FFFD and lone surrogates before fitting', () => {
-    const { displayMsg } = computeBubbleLayout('ok\uFFFD \uD800done', measure)
-    expect(displayMsg).toBe('ok done')
+    const { lines } = computeBubbleLayout('ok\uFFFD \uD800done', measure)
+    expect(lines).toEqual(['ok done'])
   })
 
   it('without a DOM (this suite) the default measure falls back to the estimate and still fits the budget', () => {
-    const { displayMsg, boxW } = computeBubbleLayout('this is a fairly long English line that must be cut somewhere')
-    expect(displayMsg.endsWith('…')).toBe(true)
+    const { lines, boxW } = computeBubbleLayout('this is a fairly long English line that must be cut somewhere')
+    expect(lines[0].endsWith('…')).toBe(true)
     expect(boxW).toBeLessThanOrEqual(BUBBLE_TEXT_BUDGET + 18)
+  })
+})
+
+describe('dashboard duty bubble lines', () => {
+  it('keeps a short title whole and puts the status on its own line', () => {
+    expect(computeBubbleLayout('Review changes', measure, 'Working').lines).toEqual(['Review changes', 'Working'])
+  })
+
+  it('uses the second title line before truncating and caps long titles at two lines', () => {
+    const title = 'Review the packaged build and test replay behavior'
+    const intact = computeBubbleLayout(title, measure, 'Working')
+    expect(intact.lines.slice(0, 2).join(' ')).toBe(title)
+    expect(intact.lines[2]).toBe('Working')
+
+    const longWord = 'abcdefghijklmnopqrst abcdefghijklmnopqrstuvwxyz1234'
+    const split = computeBubbleLayout(longWord, measure, 'Working')
+    expect(split.lines.slice(0, 2).join('')).toBe(longWord)
+
+    const long = computeBubbleLayout('光影在這個檔案裡還不夠有層次再調整'.repeat(3), measure, 'Working')
+    expect(long.lines).toHaveLength(3)
+    expect(long.lines[0]).not.toContain('…')
+    expect(long.lines[1]).toMatch(/…$/)
+    expect(long.lines[2]).toBe('Working')
+    expect(long.lines.every((line) => measure(line) <= BUBBLE_TEXT_BUDGET)).toBe(true)
+  })
+
+  it('keeps a status-only bubble to one line and flips a tall bubble before it clips', () => {
+    const statusOnly = computeBubbleLayout('', measure, 'Working')
+    const long = computeBubbleLayout('long title '.repeat(12), measure, 'Working')
+    const placement = { posX: 100, posY: 125 }
+    expect(statusOnly.lines).toEqual(['Working'])
+    expect(shouldFlipBubbleBelow({ ...placement, bubbleHeight: statusOnly.boxH })).toBe(false)
+    expect(shouldFlipBubbleBelow({ ...placement, bubbleHeight: long.boxH })).toBe(true)
   })
 })
 
