@@ -100,11 +100,16 @@ describe('computeBubbleLayout — box width follows the measured text', () => {
 })
 
 describe('dashboard duty bubble lines', () => {
-  it('keeps a short title whole and puts the status on its own line', () => {
-    expect(computeBubbleLayout('Review changes', measure, 'Working').lines).toEqual(['Review changes', 'Working'])
+  it('left-aligns the title while centering the status on the next line', () => {
+    const layout = computeBubbleLayout('Review changes', measure, 'Working')
+    expect(layout.lines).toEqual(['Review changes', 'Working'])
+    const html = renderToStaticMarkup(<svg><BehaviorBubble x={0} y={0} message="Review changes" layout={layout} instant /></svg>)
+    expect(html).toContain('text-anchor="middle"')
+    expect(html).toMatch(/<tspan x="-\d+" text-anchor="start">Review changes<\/tspan>/)
+    expect(html).toContain('<tspan x="0" dy="14">Working</tspan>')
   })
 
-  it('uses the second title line before truncating and caps long titles at two lines', () => {
+  it('uses both title lines before truncating', () => {
     const title = 'Review the packaged build and test replay behavior'
     const intact = computeBubbleLayout(title, measure, 'Working')
     expect(intact.lines.slice(0, 2).join(' ')).toBe(title)
@@ -113,13 +118,17 @@ describe('dashboard duty bubble lines', () => {
     const longWord = 'abcdefghijklmnopqrst abcdefghijklmnopqrstuvwxyz1234'
     const split = computeBubbleLayout(longWord, measure, 'Working')
     expect(split.lines.slice(0, 2).join('')).toBe(longWord)
+  })
 
-    const long = computeBubbleLayout('光影在這個檔案裡還不夠有層次再調整'.repeat(3), measure, 'Working')
+  it('caps the bubble at three lines and truncates only the title', () => {
+    const status = 'Awaiting final sign-off from the review team'
+    const long = computeBubbleLayout('光影在這個檔案裡還不夠有層次再調整'.repeat(3), measure, status)
     expect(long.lines).toHaveLength(3)
     expect(long.lines[0]).not.toContain('…')
     expect(long.lines[1]).toMatch(/…$/)
-    expect(long.lines[2]).toBe('Working')
-    expect(long.lines.every((line) => measure(line) <= BUBBLE_TEXT_BUDGET)).toBe(true)
+    expect(long.lines[2]).toBe(status)
+    expect(long.lines.slice(0, 2).every((line) => measure(line) <= BUBBLE_TEXT_BUDGET)).toBe(true)
+    expect(long.boxW).toBe(measure(status) + 18)
   })
 
   it('keeps a status-only bubble to one line and flips a tall bubble before it clips', () => {
@@ -127,6 +136,7 @@ describe('dashboard duty bubble lines', () => {
     const long = computeBubbleLayout('long title '.repeat(12), measure, 'Working')
     const placement = { posX: 100, posY: 125 }
     expect(statusOnly.lines).toEqual(['Working'])
+    expect(statusOnly.titleLineCount).toBe(0)
     expect(shouldFlipBubbleBelow({ ...placement, bubbleHeight: statusOnly.boxH })).toBe(false)
     expect(shouldFlipBubbleBelow({ ...placement, bubbleHeight: long.boxH })).toBe(true)
   })

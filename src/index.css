@@ -3,6 +3,15 @@
 @source "./";
 @source "../index.html";
 
+.maw-role-history-scroll {
+  scrollbar-color: transparent transparent;
+}
+
+.maw-role-history-scroll:hover,
+.maw-role-history-scroll:focus-visible {
+  scrollbar-color: auto;
+}
+
 /* Historical playback owns its clock; decorative CSS freezes with it. */
 [data-dashboard-playback="paused"] *,
 [data-dashboard-playback="paused"] *::before,

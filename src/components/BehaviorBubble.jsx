@@ -31,7 +31,7 @@ function BehaviorBubble({ x, y, message, layout, below = false, absX = null, sca
 
   if (!derived) return null
 
-  const { lines, boxW, boxH } = derived
+  const { lines, boxW, boxH, titleLineCount } = derived
   // #47 — horizontal edge clamp. The bubble renders in character-local coords centered on x, but
   // an agent at a far-left/right desk would draw a wide bubble PAST the scene's x-edge (the office
   // svg clips its viewBox), cutting the bubble off. When the parent supplies the agent's absolute
@@ -93,7 +93,11 @@ function BehaviorBubble({ x, y, message, layout, below = false, absX = null, sca
         fontWeight={BUBBLE_FONT_WEIGHT}
         fill="#333"
       >
-        {lines.map((line, i) => <tspan key={i} x={textX} dy={i ? LINE_SPACING : undefined}>{line}</tspan>)}
+        {lines.map((line, i) => {
+          const isTitle = i < titleLineCount
+          return <tspan key={i} x={isTitle ? bx + BOX_PADDING / 2 : textX}
+            dy={i ? LINE_SPACING : undefined} textAnchor={isTitle ? 'start' : undefined}>{line}</tspan>
+        })}
       </text>
     </g>
   )
@@ -195,13 +199,14 @@ export function computeBubbleLayout(currentMsg, measure = measureBubbleText, sta
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')   // lone high surrogate
     .replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')  // lone low surrogate
 
-  const lines = status
-    ? [...(cleanMsg.trim() ? wrapBubbleTitle(cleanMsg.trim(), measure) : []), fitBubbleText(status, BUBBLE_TEXT_BUDGET, measure)]
-    : [fitBubbleText(cleanMsg, BUBBLE_TEXT_BUDGET, measure)]
+  const dutyTitle = status && cleanMsg.trim()
+  const titleLines = dutyTitle ? wrapBubbleTitle(dutyTitle, measure) : []
+  const lines = status ? [...titleLines, status] : [fitBubbleText(cleanMsg, BUBBLE_TEXT_BUDGET, measure)]
   return {
     lines,
     boxW: Math.max(Math.ceil(Math.max(...lines.map(measure))) + BOX_PADDING, BOX_MIN),
     boxH: BOX_HEIGHT + (lines.length - 1) * LINE_SPACING,
+    titleLineCount: titleLines.length,
   }
 }
 

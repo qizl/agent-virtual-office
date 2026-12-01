@@ -61,13 +61,14 @@ describe('Dashboard role inspector', () => {
     const html = render({ total: 1, items: [current] })
     expect(html).toContain('Current duties (1)')
     expect(html).toContain('Recent result')
-    expect(html).toContain('<title>09 Review the change</title>')
+    expect(html).toContain('title="09 Review the change"')
     expect(html).toContain('title="02 Review the change"')
     expect(html).toContain('title="103 newest"')
     expect(html).toContain('Received · Review failed')
     expect(resultIds(html)).toEqual(['newest', 'skipped', 'superseded', 'oldest'])
-    expect(html).toMatch(/<foreignObject[^>]* height="100"/)
+    expect(html).toMatch(/<foreignObject[^>]* height="72"/)
     expect(html).toContain('overflow-y-auto')
+    expect(html).not.toContain('<time')
   })
 
   it('uses the selected historical frame and keeps the legacy result when no list was recorded', () => {
@@ -85,8 +86,8 @@ describe('Dashboard role inspector', () => {
     livePage = { ...page(row('current', 9, 'entered', 1, { work_title: 'Clipboard title' })), next: 'current' }
     const { title, ...statusOnly } = current
     const html = render({ total: 2, items: [statusOnly, { ...statusOnly, id: 'other', seq: 10 }] })
-    expect(html).toContain('<title>09 Clipboard title</title>')
-    expect(html).toContain('<title>10 —</title>')
+    expect(html).toContain('title="09 Clipboard title"')
+    expect(html).toContain('title="10 —"')
     expect(html).toMatch(/<button[^>]*>Load older tasks<\/button>/)
     expect(resultIds(html)).toEqual([])
   })

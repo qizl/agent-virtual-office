@@ -7,7 +7,6 @@ import { clipboardDutyTitle } from '../utils/activityFeedLabel'
 import { buildAgentInspectorMeta, inspectorTaskLabel, placeInspector, stateDurationLabel } from './agentInspectorModel'
 import { CARD } from '../systems/officePalette'
 import { findInspectorOpener, focusElement, restoreInspectorFocus } from './inspectorFocus'
-import { fitBubbleText } from './BehaviorBubble.jsx'
 import { useDashboardActivity } from '../inference/dashboardActivity.js'
 import { detectIntegrationConfig } from '../systems/platformDetect.js'
 
@@ -19,9 +18,10 @@ import { detectIntegrationConfig } from '../systems/platformDetect.js'
 const INSPECTOR_READ_TARGET = 1.6
 const INSPECTOR_SCALE_MAX = 3
 const DUTY_HISTORY_MAX_HEIGHT = 100
-const DUTY_HISTORY_ROW_HEIGHT = 30
+const DUTY_ROW_HEIGHT = 18
 const DUTY_HISTORY_PREFETCH_PAGES = 2
 const RESULT_PHASES = new Set(['consumed', 'superseded', 'skipped'])
+const DUTY_LIST_STYLE = { color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row, lineHeight: 1.2 }
 
 // Look & type come from the office palette (src/systems/officePalette.js → CARD), whose rules test
 // keeps the text readable. Status text is ink on purpose (palette rule R4): no STATUS_COLORS value
@@ -37,7 +37,7 @@ const statusEmoji = {
 }
 
 export default function AgentInspector() {
-  const locale = useLocale()
+  useLocale()
   const selectedAgent = useOfficeStore((s) => s.selectedAgent)
   const agent = useOfficeStore((s) => s.selectedAgent ? s.agents[s.selectedAgent] : null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
@@ -124,7 +124,7 @@ export default function AgentInspector() {
     const cursors = prefetched.current.cursors
     if (!cursor || !loadOlder || paging.loading || cursors.has(cursor)
       || cursors.size >= DUTY_HISTORY_PREFETCH_PAGES
-      || resultCount * DUTY_HISTORY_ROW_HEIGHT >= DUTY_HISTORY_MAX_HEIGHT) return
+      || resultCount * DUTY_ROW_HEIGHT >= DUTY_HISTORY_MAX_HEIGHT) return
     cursors.add(cursor)
     loadOlder()
   }, [memberId, replay, stale, cursor, loadOlder, paging.loading, resultCount])
@@ -141,7 +141,7 @@ export default function AgentInspector() {
   const fallbackResult = !dutyHistory && latestResult && RESULT_PHASES.has(latestResult.phase)
     && (!latestResult.id || !currentIds.has(latestResult.id)) ? {
       id: latestResult.id, seq: latestResult.seq, work_title: latestResult.title, status: latestResult.phase,
-      verdict: latestResult.verdict, updated_at: latestResult.consumed_at ?? latestResult.at,
+      verdict: latestResult.verdict,
     } : null
   const task = dutyFacts ? null : inspectorTaskLabel(ext)
   const color = agent.color || '#888'
@@ -176,26 +176,19 @@ export default function AgentInspector() {
   if (!dutyFacts && activityRows > 0) {
     contentBottomY = activityStartY + (activityRows - 1) * 13
   }
-  const dutyRows = []
-  if (stale) dutyRows.push({ label: t('maw.staleInspector', 'Last recorded snapshot · stale'), kind: 'stale' })
-  if (dutyFacts) {
-    const label = agent.maw.role === 'manager'
-      ? t('maw.pendingDuties', 'Awaiting receipt')
-      : t('maw.currentDuties', 'Current duties')
-    dutyRows.push({ label: `${label} (${dutyFacts.total})`, kind: 'heading' })
-    for (const item of dutyFacts.items) {
-      const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
-      dutyRows.push(...dutyDetailRows(item, title, locale))
-    }
-  }
+  const currentLabel = agent.maw?.role === 'manager' ? t('maw.pendingDuties') : t('maw.currentDuties')
   const dutyStartY = contentBottomY + 17
-  if (dutyRows.length > 0) contentBottomY = dutyStartY + (dutyRows.length - 1) * 12
+  const currentHeadingY = dutyStartY + (stale ? 12 : 0)
+  const currentListY = currentHeadingY + 3
+  const currentHeight = (dutyFacts?.items.length ?? 0) * DUTY_ROW_HEIGHT
+  if (dutyFacts) contentBottomY = currentHeight ? currentListY + currentHeight - 2 : currentHeadingY
+  else if (stale) contentBottomY = dutyStartY
   const retryHistory = !replay && !stale ? paging.retry : null
   const historyLoading = !replay && !stale && paging.loading && !paging.error
   const historyNote = dutyHistory?.coverage === 'partial' ? t('activityFeed.dashboardPartial') : null
   const historyStartY = contentBottomY + 15
   const historyContentY = historyStartY + 3
-  const historyHeight = Math.min(DUTY_HISTORY_MAX_HEIGHT, Math.max(1, roleResults.length) * DUTY_HISTORY_ROW_HEIGHT
+  const historyHeight = Math.min(DUTY_HISTORY_MAX_HEIGHT, Math.max(1, roleResults.length) * DUTY_ROW_HEIGHT
     + (historyNote ? 14 : 0) + (loadOlder || retryHistory ? 22 : 0))
   const showDutyHistory = Boolean(memberId && (dutyHistory || fallbackResult || historyLoading || retryHistory))
   if (showDutyHistory) contentBottomY = historyContentY + historyHeight - 6
@@ -314,25 +307,27 @@ export default function AgentInspector() {
             })}
           </g>
         )}
-        {dutyRows.length > 0 && (
+        {(dutyFacts || stale) && (
           <g data-maw-duty-summary="">
             <line x1={10} y1={dutyStartY - 11} x2={W - 10} y2={dutyStartY - 11}
               stroke={CARD.line} strokeWidth="1" vectorEffect="non-scaling-stroke" />
-            {dutyRows.map((row, i) => {
-              const rowY = dutyStartY + i * 12
-              const strong = row.kind === 'heading' || row.kind === 'title'
-              return (
-                <g key={i} data-maw-duty-row={row.kind} data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}>
-                  {row.title && <title>{row.title}</title>}
-                  <text x={10} y={rowY} fontSize={CARD.type.row} fontFamily={CARD.font}
-                    fontWeight={strong ? '600' : undefined} fill={strong ? CARD.ink : CARD.mutedInk}>
-                    {row.label}
-                  </text>
-                  {row.time && <text x={W - 10} y={rowY} textAnchor="end"
-                    fontSize={CARD.type.row} fontFamily={CARD.font} fill={CARD.mutedInk}>{row.time}</text>}
-                </g>
-              )
-            })}
+            {stale && <text x={10} y={dutyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fill={CARD.mutedInk}>
+              {t('maw.staleInspector', 'Last recorded snapshot · stale')}
+            </text>}
+            {dutyFacts && <text x={10} y={currentHeadingY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
+              {`${currentLabel} (${dutyFacts.total})`}
+            </text>}
+            {currentHeight > 0 && (
+              <foreignObject x={10} y={currentListY} width={W - 20} height={currentHeight}>
+                <div style={DUTY_LIST_STYLE}>
+                  {dutyFacts.items.map((item, index) => {
+                    const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
+                    const row = { ...item, work_title: title, status: item.phase }
+                    return <DutyRow key={item.id ?? index} row={row} />
+                  })}
+                </div>
+              </foreignObject>
+            )}
           </g>
         )}
         {showDutyHistory && (
@@ -342,15 +337,15 @@ export default function AgentInspector() {
             </text>
             <foreignObject key={selectedAgent} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
               <div role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
-                className="h-full overflow-y-auto overscroll-contain pr-1"
-                style={{ color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row, lineHeight: 1.2 }}
+                className="maw-role-history-scroll h-full overflow-y-auto overscroll-contain pr-1"
+                style={DUTY_LIST_STYLE}
                 onScroll={loadOlder ? (event) => {
                   const list = event.currentTarget
                   if (!historyLoading && list.scrollHeight - list.scrollTop - list.clientHeight < 20) loadOlder()
                 } : undefined}>
                 {historyNote && <div className="py-0.5" style={{ color: CARD.mutedInk }}>{historyNote}</div>}
-                {roleResults.length ? roleResults.map((row) => <DutyHistoryRow key={row.id} row={row} locale={locale} />) : fallbackResult ? (
-                  <DutyHistoryRow row={fallbackResult} locale={locale} />
+                {roleResults.length ? roleResults.map((row) => <DutyRow key={row.id} row={row} history />) : fallbackResult ? (
+                  <DutyRow row={fallbackResult} history />
                 ) : (
                   <div className="py-1" style={{ color: CARD.mutedInk }}>
                     {t(historyLoading ? 'activityFeed.loading' : loadOlder ? 'maw.recentResultMore'
@@ -372,43 +367,22 @@ export default function AgentInspector() {
   )
 }
 
-function DutyHistoryRow({ row, locale }) {
+function DutyRow({ row, history = false }) {
   const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `maw.dutyPhase.${row.status}`
-  const verdict = row.verdict && row.status === 'consumed'
-    ? t(`maw.reviewVerdict.${row.verdict}`) : null
-  const timestamp = row.updated_at ?? row.created_at
+  const status = [t(phaseKey)]
+  if (row.verdict && (!history || row.status === 'consumed')) status.push(t(`maw.reviewVerdict.${row.verdict}`))
+  if (row.consumed_at && row.status !== 'consumed') status.push(t('maw.dutyPhase.consumed'))
+  const statusText = status.join(' · ')
   const title = clipboardDutyTitle(row.seq, row.work_title)
   return (
-    <div data-maw-duty-history-row={row.status} data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}
-      className="border-b py-1 last:border-0" style={{ borderColor: CARD.line }}>
-      <div className="truncate font-semibold" title={title}>{title}</div>
-      <div className="flex justify-between gap-1" style={{ color: CARD.mutedInk }}>
-        <span>{t(phaseKey)}{verdict ? ` · ${verdict}` : ''}</span>
-        <time dateTime={timestamp} className="shrink-0" title={timestamp}>{recordedTime(timestamp, locale)}</time>
-      </div>
+    <div data-maw-duty-history-row={history ? row.status : undefined} data-maw-duty-row={history ? undefined : 'title'}
+      data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}
+      className="flex min-w-0 items-center gap-1 border-b last:border-0"
+      style={{ height: DUTY_ROW_HEIGHT, borderColor: CARD.line }}>
+      <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title="" title={title}>{title}</div>
+      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status="" style={{ color: CARD.mutedInk }}>{statusText}</div>
     </div>
   )
-}
-
-function recordedTime(value, locale) {
-  const timestamp = Date.parse(value)
-  return Number.isFinite(timestamp)
-    ? new Date(timestamp).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-    : null
-}
-
-function dutyDetailRows(item, workTitle, locale) {
-  const phaseTime = item.phase === 'consumed' ? item.consumed_at ?? item.at : item.at
-  const title = clipboardDutyTitle(item.seq, workTitle)
-  const rows = [
-    { label: fitBubbleText(title, 172), title, kind: 'title', id: item.id, seq: item.seq },
-    { label: t(`maw.dutyPhase.${item.phase}`), time: recordedTime(phaseTime, locale), kind: 'phase' },
-  ]
-  if (item.verdict) rows.push({ label: t(`maw.reviewVerdict.${item.verdict}`), kind: 'review' })
-  if (item.consumed_at && item.phase !== 'consumed') {
-    rows.push({ label: t('maw.dutyPhase.consumed'), time: recordedTime(item.consumed_at, locale), kind: 'receipt' })
-  }
-  return rows
 }
 
 function truncate(str, max) {
