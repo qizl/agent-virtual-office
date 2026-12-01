@@ -341,9 +341,9 @@ export default function AgentInspector() {
               {t('maw.recentResult', 'Recent result')}
             </text>
             <foreignObject key={selectedAgent} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
-              <div tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
+              <div role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
                 className="h-full overflow-y-auto overscroll-contain pr-1"
-                style={{ color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row }}
+                style={{ color: CARD.ink, fontFamily: CARD.font, fontSize: CARD.type.row, lineHeight: 1.2 }}
                 onScroll={loadOlder ? (event) => {
                   const list = event.currentTarget
                   if (!historyLoading && list.scrollHeight - list.scrollTop - list.clientHeight < 20) loadOlder()
