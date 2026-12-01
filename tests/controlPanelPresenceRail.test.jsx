@@ -174,15 +174,15 @@ describe('ControlPanel — presence rail render contract', () => {
     expect(html.includes('data-attention-strip')).toBe(showStrip)
   })
 
-  it('labels historical scenes and derives pause controls from the replay clock', async () => {
+  it('keeps replay pause controls without rendering the history strip', async () => {
     const { html } = await renderControlPanelWithMockStore({
       integration: 'dashboard', isPaused: true,
       dashboardSync: { state: 'synced' },
       dashboardHistory: { state: 'playing', message: '任务记录回顾 · 非实时 · 时间未记录', label: 'Recorded result' },
     })
-    expect(html).toContain('data-dashboard-history="playing"')
-    expect(html).toContain('任务记录回顾 · 非实时 · 时间未记录')
-    expect(html).toContain('Recorded result')
+    expect(html).not.toContain('data-dashboard-history=')
+    expect(html).not.toContain('任务记录回顾 · 非实时 · 时间未记录')
+    expect(html).not.toContain('Recorded result')
     expect(html).toContain('aria-label="Pause"')
     expect(html).not.toContain('data-dashboard-sync')
     expect(html).not.toContain('data-dashboard-clock')

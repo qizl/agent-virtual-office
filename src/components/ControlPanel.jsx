@@ -102,10 +102,10 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
   const agentList = useOfficeStore(useShallow((s) => Object.values(s.agents)))
   const isDashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const dashboardSync = useOfficeStore((s) => s.dashboardSync)
-  const dashboardHistory = useOfficeStore((s) => s.dashboardHistory)
+  const historyState = useOfficeStore((s) => s.dashboardHistory?.state)
   const isPaused = useOfficeStore((s) => s.isPaused)
-  const inHistory = isDashboard && ['playing', 'paused', 'ended'].includes(dashboardHistory?.state)
-  const displayPaused = inHistory ? dashboardHistory.state !== 'playing' : isPaused
+  const inHistory = isDashboard && ['playing', 'paused', 'ended'].includes(historyState)
+  const displayPaused = inHistory ? historyState !== 'playing' : isPaused
   const togglePause = useOfficeStore((s) => s.togglePause)
   const rosterMode = useOfficeStore((s) => s.rosterMode)
   const toggleRosterMode = useOfficeStore((s) => s.toggleRosterMode)
@@ -260,13 +260,6 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
   // ─── Full mode: standard control panel ───
   return (
     <div data-dashboard-controls={isDashboard || undefined} className={`${isDashboard ? 'relative w-full shrink-0' : 'fixed bottom-0 left-0 right-0'} bg-white/90 dark:bg-gray-900/90 backdrop-blur border-t border-gray-200 dark:border-gray-700 px-3 py-1.5 text-xs select-none z-50`}>
-      {inHistory && (
-        <div className="mb-1 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" role="status" data-dashboard-history={dashboardHistory.state}>
-          <span>{dashboardHistory.message}</span>
-          {dashboardHistory.label && <strong>{dashboardHistory.label}</strong>}
-          <span>动作路径与播放时长仅为记录语义展示</span>
-        </div>
-      )}
       {isDashboard && !inHistory && dashboardSync && !['loading', 'synced'].includes(dashboardSync.state) && (
         <div className="mb-1 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" data-dashboard-sync={dashboardSync.state}>
           <span role="status" className="inline-flex flex-wrap items-center justify-center gap-2">
