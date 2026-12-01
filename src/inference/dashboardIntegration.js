@@ -138,19 +138,23 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
   let historySeq = 0
   let historyPlan = null
   let historyRoster = {}
+  let historyRosterRevision = null
   const history = createDashboardHistoryController({
     config,
     prepareTimeline(steps, history) {
-      // the live bindings accumulated this session are fresher than the
-      // start-of-session snapshot of the cache
-      historyRoster = historyRosterFor(steps, new Map([...(cachedWorkSeats || []), ...liveSeatBindings]))
-      // CR-15: the replayed task's seating joins the same cache the live view
-      // uses, so either entry order keeps one established desk per member.
-      for (const entry of Object.values(historyRoster)) {
-        if (entry.maw.role !== 'manager') liveSeatBindings.set(entry.maw.key, { ...entry.maw.workSeat })
+      const revision = history.schema === 'avo.maw-history/2' ? history.revision : null
+      if (!revision || historyRosterRevision !== revision) {
+        // Resolve seats against all members once, so a random seek cannot move a desk.
+        const rosterSteps = revision ? [{ snapshot: { members: history.roster } }] : steps
+        historyRoster = historyRosterFor(rosterSteps, new Map([...(cachedWorkSeats || []), ...liveSeatBindings]))
+        historyRosterRevision = revision
+        for (const entry of Object.values(historyRoster)) {
+          if (entry.maw.role !== 'manager') liveSeatBindings.set(entry.maw.key, { ...entry.maw.workSeat })
+        }
+        saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings))
       }
-      saveWorkSeatCache(config.project, config.task, Object.fromEntries(liveSeatBindings))
-      return prepareHistoryTimeline(steps, historyRoster, history.final_snapshot)
+      const checkpoint = revision ? { arrived: history.checkpoint_arrived, handoffs: history.checkpoint_handoffs } : null
+      return prepareHistoryTimeline(steps, historyRoster, history.final_snapshot, checkpoint)
     },
     onStart() {
       historyOwnsScene = true

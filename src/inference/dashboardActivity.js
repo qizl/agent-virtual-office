@@ -27,8 +27,15 @@ async function readPage(response) {
 
 export async function requestActivityPage(binding, before, signal) {
   const params = new URLSearchParams({ project: binding.project, task: binding.task })
+  const history = binding.history
+  if (history) {
+    params.set('revision', history.revision)
+    params.set('step', history.step)
+    if (history.member) params.set('member', history.member)
+  }
   if (before !== null) params.set('before', before)
-  const response = await fetch('/api/visualization/activity?' + params, { signal, cache: 'no-store',
+  const route = history ? '/api/visualization/history/duties' : '/api/visualization/activity'
+  const response = await fetch(route + '?' + params, { signal, cache: 'no-store',
     credentials: 'same-origin', headers: { Accept: 'application/json' } })
   const payload = await readPage(response)
   if (!response.ok || payload?.ok !== true) {
@@ -53,10 +60,13 @@ export function mergeActivityPage(current, incoming, before) {
   }
 }
 
-export function useDashboardActivity(binding, active, revision) {
+export function useDashboardActivity(binding, active, revision, frame, member = null) {
   const { project, task } = binding
   const enabled = active && Boolean(project && task)
-  const key = JSON.stringify([project, task])
+  const historyRevision = frame?.revision
+  const historyStep = frame?.step
+  const recordedAt = frame?.recordedAt
+  const key = JSON.stringify([project, task, historyRevision, historyStep, member])
   const [state, setState] = useState(empty)
   const [pending, setPending] = useState(false)
   const request = useRef(null)
@@ -91,7 +101,8 @@ export function useDashboardActivity(binding, active, revision) {
     const read = async (cursor) => {
       const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
       try {
-        return await requestActivityPage({ project, task }, cursor, controller.signal)
+        const history = historyRevision ? { revision: historyRevision, step: historyStep, member, recordedAt } : null
+        return await requestActivityPage({ project, task, history }, cursor, controller.signal)
       } finally {
         clearTimeout(timeout)
       }
@@ -136,7 +147,7 @@ export function useDashboardActivity(binding, active, revision) {
         setPending(false)
       }
     }
-  }, [enabled, key, project, task])
+  }, [enabled, key, project, task, historyRevision, historyStep, member, recordedAt])
 
   useEffect(() => {
     if (!enabled || pending || current.error?.code === 'unsupported' || current.error?.code === 'cursor-unavailable') return undefined

@@ -49,7 +49,9 @@ export default function AgentInspector() {
     ? s.mawMeta?.duty_revision ?? s.mawMeta?.seq ?? null : null)
   const binding = useMemo(() => detectIntegrationConfig(), [])
   const memberId = dashboard ? agent?.maw?.key : null
-  const paging = useDashboardActivity(binding, Boolean(memberId) && !replay && !stale, revision)
+  const pagedFrame = replay && replayDuties?.revision ? replayDuties : null
+  const usePaging = Boolean(memberId) && !stale && (!replay || Boolean(pagedFrame))
+  const paging = useDashboardActivity(binding, usePaging, pagedFrame?.revision ?? revision, pagedFrame, pagedFrame ? memberId : null)
   const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history
     ? s.dashboardHistoryPresentation?.agents?.[s.selectedAgent]?.position : undefined)
   const ext = useOfficeStore((s) => s.selectedAgent ? s.externalStatus[s.selectedAgent] : null)
@@ -108,18 +110,19 @@ export default function AgentInspector() {
     if (!selectedAgent) return { doneToday: 0, mood: 'normal', activeWorkflow: null }
     return buildAgentInspectorMeta(dailyDoneLedger, selectedAgent, mood, activeWorkflow)
   }, [activeWorkflow, dailyDoneLedger, mood, selectedAgent])
-  const dutyHistory = replay ? replayDuties : paging.page
+  const dutyHistory = replay && !pagedFrame ? replayDuties : paging.page
   const dutyFacts = dashboard ? agent?.maw?.duty_facts : null
   const currentIds = useMemo(() => new Set(dutyFacts?.items.map((item) => item.id)), [dutyFacts])
   const roleResults = useMemo(() => dutyHistory?.rows.filter((row) => row.actor_member_id === memberId
     && RESULT_PHASES.has(row.status) && !currentIds.has(row.id)) ?? [], [dutyHistory, memberId, currentIds])
-  const loadOlder = memberId && !replay && !stale ? paging.loadMore : null
+  const loadOlder = usePaging ? paging.loadMore : null
   const cursor = dutyHistory?.next
   const resultCount = roleResults.length
-  const prefetched = useRef({ memberId: null, cursors: new Set() })
+  const prefetchKey = JSON.stringify([memberId, pagedFrame?.revision, pagedFrame?.step, replay, stale])
+  const prefetched = useRef({ key: null, cursors: new Set() })
   useEffect(() => {
-    if (prefetched.current.memberId !== memberId || replay || stale) {
-      prefetched.current = { memberId, cursors: new Set() }
+    if (prefetched.current.key !== prefetchKey) {
+      prefetched.current = { key: prefetchKey, cursors: new Set() }
     }
     const cursors = prefetched.current.cursors
     if (!cursor || !loadOlder || paging.loading || cursors.has(cursor)
@@ -127,7 +130,7 @@ export default function AgentInspector() {
       || resultCount * DUTY_ROW_HEIGHT >= DUTY_HISTORY_MAX_HEIGHT) return
     cursors.add(cursor)
     loadOlder()
-  }, [memberId, replay, stale, cursor, loadOlder, paging.loading, resultCount])
+  }, [prefetchKey, cursor, loadOlder, paging.loading, resultCount])
 
   if (!selectedAgent || !agent) return null
 
@@ -183,8 +186,8 @@ export default function AgentInspector() {
   const currentHeight = (dutyFacts?.items.length ?? 0) * DUTY_ROW_HEIGHT
   if (dutyFacts) contentBottomY = currentHeight ? currentListY + currentHeight - 2 : currentHeadingY
   else if (stale) contentBottomY = dutyStartY
-  const retryHistory = !replay && !stale ? paging.retry : null
-  const historyLoading = !replay && !stale && paging.loading && !paging.error
+  const retryHistory = usePaging ? paging.retry : null
+  const historyLoading = usePaging && paging.loading && !paging.error
   const historyNote = dutyHistory?.coverage === 'partial' ? t('activityFeed.dashboardPartial') : null
   const historyStartY = contentBottomY + 15
   const historyContentY = historyStartY + 3
@@ -335,7 +338,7 @@ export default function AgentInspector() {
             <text x={10} y={historyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
               {t('maw.recentResult', 'Recent result')}
             </text>
-            <foreignObject key={selectedAgent} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
+            <foreignObject key={`${selectedAgent}:${pagedFrame?.step ?? ''}`} x={10} y={historyContentY} width={W - 20} height={historyHeight}>
               <div role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
                 className="maw-role-history-scroll h-full overflow-y-auto overscroll-contain pr-1"
                 style={DUTY_LIST_STYLE}

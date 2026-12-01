@@ -34,6 +34,29 @@ describe('Dashboard task records', () => {
     }
   })
 
+  it('binds replay duty pages to the exact revision, step, and role', async () => {
+    const history = { revision: 'a'.repeat(64), step: 204, member: 'executor-51',
+      recordedAt: '2026-11-30T12:05:00Z' }
+    const fields = { revision: history.revision, step: history.step, member: history.member }
+    const completed = item(21, 'consumed')
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(reply({ ...fields, rows: [completed, item(20), {
+        ...item(19, 'skipped'), updated_at: '2026-11-30T12:05:01Z',
+      }, { ...item(18, 'consumed'), actor_member_id: 'executor-2' }] }))
+      .mockResolvedValueOnce(reply({ ...fields, step: 203 }))
+      .mockResolvedValueOnce(reply({ ...fields, member: null }))
+      .mockResolvedValueOnce(reply({ ...fields, revision: 'b'.repeat(64) }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(requestActivityPage({ ...binding, history }, null)).resolves.toMatchObject({
+      rows: [completed], coverage: 'partial',
+    })
+    expect(fetch.mock.calls[0][0]).toBe('/api/visualization/history/duties?project=%2Ffixture%2Fproject&task=office-task'
+      + `&revision=${history.revision}&step=204&member=executor-51`)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(requestActivityPage({ ...binding, history }, null)).rejects.toThrow('read-failed')
+    }
+  })
+
   it('keeps bounded pages as a deduplicated list ordered by dispatch time and sequence', () => {
     const first = { rows: [item(23), item(22), item(21)], revision: 4, coverage: 'complete', next: 'duty-21' }
     const older = { rows: [item(22, 'entered'), item(20), item(19)], revision: 4, coverage: 'partial', next: null }

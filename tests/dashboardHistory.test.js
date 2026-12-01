@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HISTORY_STEP_MS, createDashboardHistoryController, validateDashboardHistory } from '../src/inference/dashboardHistory.js'
+import { restoreHistoryPage, validateHistoryMetadata } from '../src/inference/dashboardHistoryPages.js'
 import { startDashboardIntegration } from '../src/inference/dashboardIntegration.js'
 import { useOfficeStore } from '../src/systems/store.js'
 import { agentRenderKey } from '../src/components/PixelOffice.jsx'
@@ -50,6 +51,111 @@ beforeEach(() => {
     dashboardSync: null, dashboardRetry: 0, dashboardHistory: null, dashboardHistoryToggle: 0, isPaused: false })
 })
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+function pagedFixture(total = 241) {
+  const metadata = { schema: 'avo.maw-history/2', project: config.project, task: config.task,
+    revision: 'a'.repeat(64), total, page_size: 24, eligible: true, complete: true, warnings: [],
+    terminal: 'completed-with-findings', roster: [{ id: 'executor', role: 'executor' }] }
+  const frame = (i) => ({
+    ...snapshot(i < 24 ? 'blocked' : 'done', i === total - 1 ? metadata.terminal : null),
+    seq: i + 1,
+  })
+  function page(start) {
+    return { schema: 'avo.maw-history-page/2', project: config.project, task: config.task,
+      revision: metadata.revision, start, total, checkpoint: start === 0 ? null : frame(start - 1),
+      checkpoint_arrived: start === 0 ? [] : ['executor'], checkpoint_handoffs: [],
+      duty_feed: { version: 1, coverage: 'complete' },
+      steps: Array.from({ length: Math.min(metadata.page_size, total - start) }, (_, offset) => {
+        const i = start + offset
+        const last = i === total - 1
+        const full = frame(i)
+        return { id: `step-${i}`, kind: last ? 'final-snapshot' : 'task-result', label: `Step ${i + 1}`,
+          recorded_at: '2026-12-01T01:00:00Z', source_refs: ['workflow.json'],
+          snapshot: { ...full, members: i === 0 || i === 24 ? full.members : [] } }
+      }) }
+  }
+  return { metadata, page }
+}
+
+function queryOf(url) { return new URL(url, 'http://127.0.0.1:8765').searchParams }
+
+describe('Revision-bound paged history', () => {
+  it('reconstructs only the requested page and validates its revision, roster, sequence and terminal', () => {
+    const { metadata, page } = pagedFixture()
+    expect(validateHistoryMetadata(metadata, config)).toBe(true)
+    const source = page(24)
+    const history = restoreHistoryPage(source, metadata, 24)
+    expect(history.steps[0].snapshot.members).toEqual([{ ...snapshot('done').members[0] }])
+    expect(history.steps[1].snapshot.members).toEqual(history.steps[0].snapshot.members)
+    expect(history.final_snapshot).toBeNull()
+    expect(restoreHistoryPage({ ...source, revision: 'b'.repeat(64) }, metadata, 24)).toBeNull()
+    expect(restoreHistoryPage({ ...source, checkpoint: { ...source.checkpoint, seq: 48 } }, metadata, 24)).toBeNull()
+    const first = source.steps[0]
+    const invalid = { ...first, snapshot: { ...first.snapshot, terminal: metadata.terminal } }
+    expect(restoreHistoryPage({ ...source, steps: [invalid, ...source.steps.slice(1)] }, metadata, 24)).toBeNull()
+    expect(restoreHistoryPage(page(240), metadata, 240).final_snapshot.terminal).toBe(metadata.terminal)
+  })
+
+  it('locates after step 200 without loading the whole trace and ignores a superseded page response', async () => {
+    const { metadata, page } = pagedFixture()
+    const stale = deferred()
+    const requested = []
+    let staleSignal
+    const fetchMock = vi.fn((url, options) => {
+      const query = queryOf(url)
+      expect(query.get('version')).toBe('2')
+      if (!query.has('start')) return Promise.resolve(reply(metadata))
+      expect(query.get('revision')).toBe(metadata.revision)
+      const start = Number(query.get('start'))
+      requested.push(start)
+      if (start === 24) {
+        staleSignal = options.signal
+        return stale.promise
+      }
+      return Promise.resolve(reply(page(start)))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const p = player()
+    p.controller.onTerminal('completed-with-findings', true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(p.state()).toMatchObject({ timebase: 'step', state: 'playing', step: 1, total: 241 })
+    p.controller.toggle()
+    p.send({ ...command('seek'), step_index: 25 })
+    expect(p.state()).toMatchObject({ state: 'paused', step: 1 })
+    p.send({ ...command('seek'), step_index: 219 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(requested).toEqual([0, 24, 216, 240])
+    expect(staleSignal.aborted).toBe(true)
+    expect(p.state()).toMatchObject({ state: 'paused', step: 220, total: 241 })
+    expect(p.onFrame.mock.lastCall[1].dutyList).toEqual({ coverage: 'complete', rows: [],
+      revision: metadata.revision, step: 219, recordedAt: '2026-12-01T01:00:00Z' })
+    stale.resolve(reply(page(24)))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(p.state()).toMatchObject({ state: 'paused', step: 220 })
+    p.send({ ...command('seek'), step_index: 240 })
+    expect(p.state()).toMatchObject({ state: 'ended', step: 241 })
+    expect(p.onFrame.mock.lastCall[0].terminal).toBe(metadata.terminal)
+    expect(p.onFrame.mock.lastCall[1].reason).toBe('end')
+  })
+
+  it('crosses a page boundary during playback and only ends at the true terminal', async () => {
+    const { metadata, page } = pagedFixture(26)
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const start = queryOf(url).get('start')
+      return reply(start === null ? metadata : page(Number(start)))
+    }))
+    const p = player()
+    p.controller.onTerminal('completed', true)
+    await vi.advanceTimersByTimeAsync(0)
+    p.send({ ...command('seek'), step_index: 23 })
+    await vi.advanceTimersByTimeAsync(500 + HISTORY_STEP_MS)
+    expect(p.state()).toMatchObject({ state: 'playing', step: 25 })
+    expect(p.onFrame.mock.lastCall[0].terminal).toBeNull()
+    await vi.advanceTimersByTimeAsync(2 * HISTORY_STEP_MS)
+    expect(p.state()).toMatchObject({ state: 'ended', step: 26 })
+    expect(p.onFrame.mock.lastCall[1].reason).toBe('end')
+  })
+})
 
 describe('Recorded history boundary', () => {
   it('rebuilds all duty rows and their recorded phases through the selected step', async () => {
@@ -195,7 +301,7 @@ describe('Iframe-owned playback lifecycle', () => {
     p.controller.onTerminal('completed-with-findings', true)
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchMock).toHaveBeenCalledOnce()
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/visualization/history?project=project+a&task=task%261')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/visualization/history?project=project+a&task=task%261&version=2')
     expect(p.onStart).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1250)
     p.controller.toggle()

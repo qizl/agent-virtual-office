@@ -55,9 +55,11 @@ export default function ActivityFeed({ mode = 'full' }) {
     [dashboard, eventFeedSig])
   // `rosterMode` (reactive) re-renders on toggle; getState() is the authoritative current value (SSR-safe).
   const hidden = mode === 'panel' || rosterMode || useOfficeStore.getState().rosterMode || roleDetailOpen
-  const paging = useDashboardActivity(binding, dashboard && !hidden && !collapsed && !replay && !stale,
-    revision)
-  const visibleDuties = replay ? taskDuties : paging.page
+  const pagedFrame = replay && taskDuties?.revision ? taskDuties : null
+  const usePaging = dashboard && !stale && (!replay || pagedFrame)
+  const paging = useDashboardActivity(binding, Boolean(usePaging && !hidden && !collapsed),
+    pagedFrame?.revision ?? revision, pagedFrame)
+  const visibleDuties = replay && !pagedFrame ? taskDuties : paging.page
   const entries = dashboard ? visibleDuties?.rows ?? noEntries : localEntries
   // REV-08: re-render every 10s while the widget shows, so the "ago" labels keep counting and the
   // <30s unread badge clears when an event ages out, even if no new event arrives. Called before the
@@ -92,12 +94,11 @@ export default function ActivityFeed({ mode = 'full' }) {
   const hasEntries = entries.length > 0
   const unreadCount = dashboard ? 0 : entries.filter(e => now - e.timestamp < 30000).length
   const emptyText = dashboard
-    ? !replay && paging.loading ? t('activityFeed.loading')
+    ? usePaging && paging.loading ? t('activityFeed.loading')
       : visibleDuties?.coverage === 'complete' ? t('activityFeed.dashboardEmpty') : t('activityFeed.dashboardUnavailable')
     : t('activityFeed.empty', 'No activity yet')
-  const livePaging = dashboard && !replay && !stale
-  const loadMore = livePaging && paging.loadMore
-  const retry = livePaging && paging.retry
+  const loadMore = usePaging && paging.loadMore
+  const retry = usePaging && paging.retry
   const expandLabel = dashboard ? t('activityFeed.dashboardTitle') : t('activityFeed.expand', 'Activity Feed')
   const toggleLabel = collapsed ? expandLabel : t('activityFeed.collapse', 'Collapse')
   const width = collapsed ? 'w-10' : dashboard
@@ -152,7 +153,7 @@ export default function ActivityFeed({ mode = 'full' }) {
           {dashboard && visibleDuties?.coverage === 'partial' && (
             <p className="px-3 py-1 text-[10px] text-gray-600 dark:text-gray-300">{t('activityFeed.dashboardPartial')}</p>
           )}
-          <div className="min-h-0 max-h-64 overflow-y-auto" tabIndex={dashboard && hasEntries ? 0 : undefined}
+          <div key={pagedFrame?.step} className="min-h-0 max-h-64 overflow-y-auto" tabIndex={dashboard && hasEntries ? 0 : undefined}
             onScroll={loadMore ? (event) => {
               const list = event.currentTarget
               if (list.scrollHeight - list.scrollTop - list.clientHeight < 48) loadMore()

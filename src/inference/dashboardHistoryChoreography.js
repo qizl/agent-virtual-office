@@ -224,15 +224,18 @@ function degradeHistoryPlan(plan, warnings) {
 }
 
 /** Compile once from the default roster; playback and seeking sample this same plan. */
-export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
+export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page = null) {
   if (!Array.isArray(steps) || steps.length > HISTORY_MAX_STEPS) throw new Error('history-timeline-invalid')
   const positions = {}
   const sideFacings = {}
   const plans = [], starts = [], warnings = new Set()
-  const seenRoleHandoffs = new Map()
-  const hasRecordedDuties = steps.some((step) => Array.isArray(step.snapshot?.members)
+  const seenRoleHandoffs = new Map(page?.handoffs.map((event) => [event.result_id, event]))
+  const hasRecordedDuties = Boolean(page) || steps.some((step) => Array.isArray(step.snapshot?.members)
     && normalizeDashboardSnapshot(step.snapshot).members.some((member) => member.role === 'manager' && member.duty_facts))
-  const arrived = new Set()
+  const arrived = new Set(page?.arrived)
+  for (const [id, agent] of Object.entries(agents)) {
+    if (arrived.has(agent.maw?.key) && point(agent.maw?.workSeat)) positions[id] = { ...agent.maw.workSeat }
+  }
   let duration_ms = 0
   let workflowStarted = false
   for (const [index, step] of steps.entries()) {
@@ -280,7 +283,7 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null) {
         : entries
       scheduleOpening(openingEntries, step.id)
     }
-    const remaining = HISTORY_MAX_TOTAL_MS - duration_ms - (steps.length - index - 1) * 4000
+    const remaining = page ? Infinity : HISTORY_MAX_TOTAL_MS - duration_ms - (steps.length - index - 1) * 4000
     const maxStepMs = Math.min(remaining, opensWorkflow ? HISTORY_MAX_OPENING_MS : HISTORY_MAX_STEP_MS)
     const stage = roleHandoff
       ? (roleHandoff.consumed_at === undefined ? '结果已递交 · 待消费' : '管理员已接收')

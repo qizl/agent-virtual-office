@@ -55,11 +55,18 @@ export function newestRecordedDuties(rows) {
 }
 
 export function normalizeActivityPage(page, binding, before) {
-  if (!exactKeys(page, ['project', 'task', 'version', 'coverage', 'revision', 'rows', 'next_before'])
+  const history = binding.history
+  const keys = ['project', 'task', 'version', 'coverage', 'revision', 'rows', 'next_before']
+  if (history) keys.push('step', 'member')
+  if (!exactKeys(page, keys)
     || page.project !== binding.project || page.task !== binding.task || page.version !== 1
-    || !['complete', 'partial'].includes(page.coverage) || (page.revision !== null && !integer(page.revision))
+    || !['complete', 'partial'].includes(page.coverage)
     || !Array.isArray(page.rows)
     || page.rows.length > DASHBOARD_ACTIVITY_LIMIT || page.rows.some((row) => row?.id === before)) return null
+  if (history) {
+    if (!/^[a-f0-9]{64}$/.test(page.revision) || page.revision !== history.revision
+      || !integer(page.step) || page.step !== history.step || page.member !== history.member) return null
+  } else if (page.revision !== null && !integer(page.revision)) return null
   const next = page.next_before
   if (next !== null && (!roleRecordId(next) || next !== page.rows.at(-1)?.id)) return null
 
@@ -67,7 +74,9 @@ export function normalizeActivityPage(page, binding, before) {
   for (const row of page.rows) {
     if (roleRecordId(row?.id)) ids.set(row.id, (ids.get(row.id) ?? 0) + 1)
   }
-  const rows = page.rows.filter((row) => validRecordedDuty(row) && ids.get(row.id) === 1)
+  const cutoff = history ? recordedTimeMicros(history.recordedAt) : null
+  const rows = page.rows.filter((row) => validRecordedDuty(row, cutoff) && ids.get(row.id) === 1
+    && (!history?.member || (row.actor_member_id === history.member && ['consumed', 'superseded', 'skipped'].includes(row.status))))
   return { rows: newestRecordedDuties(rows), coverage: rows.length === page.rows.length ? page.coverage : 'partial',
     revision: page.revision, next }
 }

@@ -1,5 +1,6 @@
 import { newestRecordedDuties, recordedDutyUpdates, validateDashboardSnapshot } from './dashboardSnapshot.js'
 import { HISTORY_MAX_OPENING_MS, HISTORY_MAX_STEP_MS, HISTORY_MAX_TOTAL_MS } from './dashboardHistoryChoreography.js'
+import { historyPageStart, restoreHistoryPage, validateHistoryMetadata, validHistoryStep } from './dashboardHistoryPages.js'
 
 export const HISTORY_STEP_MS = 4000
 export const HISTORY_SEEK_MS = 500
@@ -7,11 +8,11 @@ const STEP_MS = HISTORY_STEP_MS
 const TICK_MS = 50
 const REQUEST_TIMEOUT_MS = 10_000
 const MAX_HISTORY_BYTES = 1024 * 1024
+const PAGE_CACHE_SIZE = 3
 const TERMINALS = ['cancelled', 'completed', 'completed-with-findings']
 const COMPLETED = ['completed', 'completed-with-findings']
 const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max
-const time = (v) => v === null || (text(v, 64) && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v)))
 const WARNING_MESSAGES = {
   'terminal-conflict': '终局记录冲突，已禁用历史播放',
   'playable-history-unavailable': '没有可播放的已记录里程碑',
@@ -64,6 +65,35 @@ async function readHistoryBody(response) {
   return body
 }
 
+async function fetchHistory(config, controller, query) {
+  const params = new URLSearchParams({ project: config.project, task: config.task, version: '2', ...query })
+  let timeout
+  let abort
+  try {
+    return await Promise.race([
+      (async () => {
+        const response = await fetch(`/api/visualization/history?${params}`, {
+          signal: controller.signal, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin',
+        })
+        const payload = JSON.parse(await readHistoryBody(response))
+        if (!response.ok || payload?.ok !== true) throw new Error('history-read-failed')
+        return payload.data
+      })(),
+      new Promise((_, reject) => {
+        abort = () => reject(new Error('history-read-failed'))
+        controller.signal.addEventListener('abort', abort, { once: true })
+        timeout = setTimeout(() => {
+          reject(new Error('history-timeout'))
+          controller.abort()
+        }, REQUEST_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(timeout)
+    controller.signal.removeEventListener('abort', abort)
+  }
+}
+
 export function validateDashboardHistory(data, binding) {
   if (!object(data) || data.schema !== 'avo.maw-history/1'
     || data.project !== binding.project || data.task !== binding.task
@@ -74,10 +104,7 @@ export function validateDashboardHistory(data, binding) {
     || !validateDashboardSnapshot(data.final_snapshot)) return false
   const seen = new Set()
   for (const step of data.steps) {
-    if (!object(step) || !text(step.id, 200) || seen.has(step.id) || !text(step.kind, 64)
-      || !text(step.label, 200) || !time(step.recorded_at)
-      || !Array.isArray(step.source_refs) || step.source_refs.length > 200 || step.source_refs.some((v) => !text(v, 1000))
-      || !step.snapshot || !validateDashboardSnapshot(step.snapshot)) return false
+    if (!validHistoryStep(step) || seen.has(step.id) || !validateDashboardSnapshot(step.snapshot)) return false
     seen.add(step.id)
   }
   return (!data.eligible || (COMPLETED.includes(data.terminal)
@@ -94,11 +121,15 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
   let torn = false
   let requestGeneration = 0
   let controller = null
-  let requestTimer = null
   let timer = null
   let data = null
   let dutySteps = []
   let timeline = null
+  let metadata = null
+  let pageStart = 0
+  let pendingMove = null
+  const pages = new Map()
+  const pageRequests = new Map()
   let state = 'live'
   let index = -1
   let position = 0
@@ -113,6 +144,8 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
   const origin = scope?.location?.origin
   const rafClock = typeof scope?.requestAnimationFrame === 'function'
   const pausedAnimations = new Set()
+  const total = () => metadata?.total ?? data?.steps.length ?? 0
+  const ordinal = () => index < 0 ? -1 : pageStart + index
   const duration = () => timeline?.duration_ms ?? (data?.steps.length || 0) * STEP_MS
   const stepStart = () => timeline?.starts[index] || 0
   const stepDuration = () => timeline?.plans[index]?.duration_ms || STEP_MS
@@ -126,7 +159,9 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     const compiled = prepareTimeline(steps, history)
     if (!compiled || !Array.isArray(compiled.plans) || !Array.isArray(compiled.starts)
       || compiled.plans.length !== steps.length || compiled.starts.length !== steps.length
-      || !Number.isSafeInteger(compiled.duration_ms) || compiled.duration_ms > HISTORY_MAX_TOTAL_MS) throw new Error('history-timeline-invalid')
+      || !Number.isSafeInteger(compiled.duration_ms) || (!metadata && compiled.duration_ms > HISTORY_MAX_TOTAL_MS)) {
+      throw new Error('history-timeline-invalid')
+    }
     let accumulated = 0
     for (let i = 0; i < steps.length; i += 1) {
       const plan = compiled.plans[i]
@@ -143,18 +178,19 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     if (torn) return
     state = next
     const step = data?.steps[index]
-    current = { state, step: index + 1, total: data?.steps.length || 0,
+    const record = data ?? metadata
+    current = { state, step: ordinal() + 1, total: total(), ...(metadata && { timebase: 'step' }),
       position_ms: position, duration_ms: duration(), locating,
       step_start_ms: stepStart(), step_duration_ms: stepDuration(),
       step_elapsed_ms: index < 0 ? 0 : Math.min(stepDuration(), position - stepStart()),
-      complete: data?.complete ?? true,
+      complete: record?.complete ?? true,
       code, label: step?.label || null, recorded_at: step?.recorded_at ?? null,
-      message: data ? ['任务记录回顾 · 非实时', locating && state === 'paused' ? '暂停定位中' : null, step?.label,
+      message: ERROR_MESSAGES[code] || (record ? ['任务记录回顾 · 非实时', locating && state === 'paused' ? '暂停定位中' : null, step?.label,
         step ? (step.recorded_at || '时间未记录') : null,
-        data.complete ? null : '历史不完整', ...(data.warnings || []).map((warning) => WARNING_MESSAGES[warning] || '部分历史记录不可用')]
-        .filter(Boolean).join(' · ').slice(0, 2048) : ERROR_MESSAGES[code] || null }
-    if (next === 'unavailable' && !data?.steps.length && !data?.warnings?.length) current.message = '没有可播放的已记录里程碑'
-    onProgress({ ...current, step_index: index,
+        record.complete ? null : '历史不完整', ...(record.warnings || []).map((warning) => WARNING_MESSAGES[warning] || '部分历史记录不可用')]
+        .filter(Boolean).join(' · ').slice(0, 2048) : null) }
+    if (next === 'unavailable' && !total() && !record?.warnings?.length) current.message = '没有可播放的已记录里程碑'
+    onProgress({ ...current, step_index: ordinal(),
       transition_elapsed_ms: locatingElapsed, transition_duration_ms: locating ? HISTORY_SEEK_MS : 0 })
     // Presentation samples every animation frame; parent controls and announcements
     // are throttled to 20Hz from that same clock, never a second timing source.
@@ -191,10 +227,16 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
   }
   function frame(reason) {
     index = stepIndex(position)
-    const step = position === duration() ? { ...data.steps[index], snapshot: data.final_snapshot,
+    const step = position === duration() && data.final_snapshot ? { ...data.steps[index], snapshot: data.final_snapshot,
       cue: { actor_member_id: null, activity: 'terminal', task: null, related_member_ids: [] } } : data.steps[index]
-    const duties = new Map()
     const feed = data.duty_feed
+    if (metadata) {
+      onFrame(step.snapshot, { step, index: ordinal(), position_ms: position, reason, plan: timeline.plans[index],
+        step_start_ms: stepStart(), step_duration_ms: stepDuration(),
+        dutyList: { coverage: feed.coverage, rows: [], revision: metadata.revision, step: ordinal(), recordedAt: step.recorded_at } })
+      return
+    }
+    const duties = new Map()
     let coverage = feed?.version === 1 && ['complete', 'partial'].includes(feed.coverage) ? feed.coverage : null
     for (let i = 0; i <= index; i++) {
       if (!coverage) break
@@ -203,7 +245,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
       if (!updates) continue
       for (const duty of updates) duties.set(duty.id, duty)
     }
-    onFrame(position === duration() ? data.final_snapshot : step.snapshot,
+    onFrame(step.snapshot,
       { step, index, position_ms: position, reason, plan: timeline.plans[index],
         step_start_ms: stepStart(), step_duration_ms: stepDuration(),
         dutyList: coverage ? { coverage, rows: newestRecordedDuties([...duties.values()]) } : null })
@@ -226,6 +268,10 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
       const next = stepIndex(position)
       if (next !== previous) frame('step')
       if (position === duration()) {
+        if (metadata && pageStart + data.steps.length < metadata.total) {
+          moveToPage(pageStart + data.steps.length, 'step')
+          return
+        }
         frame('end')
         state = 'ended'
         animationPause(true)
@@ -234,7 +280,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
   }
   function arm() {
     stopClock()
-    if (torn || (state !== 'playing' && !(locating && allowPausedLocation))) return
+    if (torn || pendingMove || (state !== 'playing' && !(locating && allowPausedLocation))) return
     const tick = () => {
       if (torn) return
       const wasLocating = locating
@@ -244,7 +290,99 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     }
     timer = rafClock ? scope.requestAnimationFrame(tick) : setTimeout(tick, TICK_MS)
   }
+  function pageAt(start) {
+    const cached = pages.get(start)
+    if (cached) {
+      pages.delete(start)
+      pages.set(start, cached)
+    }
+    return cached
+  }
+  function loadPage(start) {
+    const cached = pageAt(start)
+    if (cached) return Promise.resolve(cached)
+    const existing = pageRequests.get(start)
+    if (existing) return existing.request
+    const binding = metadata
+    const abort = new AbortController()
+    const request = fetchHistory(config, abort, { revision: binding.revision, start })
+      .then((raw) => {
+        if (abort.signal.aborted || torn || metadata !== binding) return null
+        const page = restoreHistoryPage(raw, binding, start)
+        if (!page) throw new Error('invalid-history')
+        pages.set(start, page)
+        if (pages.size > PAGE_CACHE_SIZE) pages.delete(pages.keys().next().value)
+        return page
+      })
+      .finally(() => {
+        if (pageRequests.get(start)?.abort === abort) pageRequests.delete(start)
+      })
+    pageRequests.set(start, { abort, request })
+    return request
+  }
+  function cancelPages(keep = -1) {
+    for (const [start, entry] of pageRequests) {
+      if (start === keep) continue
+      pageRequests.delete(start)
+      entry.abort.abort()
+    }
+  }
+  function errorCode(error) {
+    return Object.hasOwn(ERROR_MESSAGES, error?.message) ? error.message : 'history-read-failed'
+  }
+  function adoptPage(page, start, target, reason, resume) {
+    if (!data || start !== pageStart) {
+      const compiled = prepare(page)
+      const warnings = [...new Set([...page.warnings, ...(compiled.warnings || [])])]
+      data = { ...page, warnings, complete: page.complete && !(compiled.warnings?.length) }
+      timeline = compiled
+      pageStart = start
+    }
+    const end = reason === 'seek' && target === metadata.total - 1
+    position = end ? duration() : timeline.starts[target - start]
+    state = end ? 'ended' : resume ? 'playing' : 'paused'
+    locating = !end && reason === 'seek'
+    locatingElapsed = 0
+    allowPausedLocation = locating && !resume
+    lastTick = Date.now()
+    frame(end ? 'end' : reason)
+    publish(state)
+    animationPause(state !== 'playing')
+    arm()
+    const next = start + page.steps.length
+    if (next < metadata.total) loadPage(next).catch(() => {
+      // A failed prefetch is retried if playback or a seek actually needs the page.
+    })
+  }
+  function moveToPage(target, reason, resume = state === 'playing') {
+    const start = historyPageStart(metadata, target)
+    const move = { resume }
+    pendingMove = move
+    stopClock()
+    cancelPages(start)
+    const showError = (error) => {
+      animationPause(true)
+      publish('error', errorCode(error))
+    }
+    const apply = (page) => {
+      if (pendingMove !== move || torn || !page) return
+      pendingMove = null
+      try { adoptPage(page, start, target, reason, move.resume) } catch (error) { showError(error) }
+    }
+    const fail = (error) => {
+      if (pendingMove !== move || torn) return
+      pendingMove = null
+      showError(error)
+    }
+    const cached = pageAt(start)
+    if (cached) apply(cached)
+    else loadPage(start).then(apply, fail)
+  }
   function restart() {
+    if (metadata?.eligible && !torn) {
+      moveToPage(0, 'restart', true)
+      return
+    }
     if (!data?.eligible || !data.steps.length || torn) return
     stopClock()
     position = 0
@@ -258,6 +396,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     arm()
   }
   function seek(nextPosition) {
+    if (metadata) return false
     if (torn || !data?.eligible || !data.steps.length || !Number.isSafeInteger(nextPosition)
       || nextPosition < 0 || nextPosition > duration() || !['playing', 'paused', 'ended'].includes(state)) return false
     stopClock()
@@ -275,6 +414,12 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     arm()
     return true
   }
+  function seekStep(target) {
+    if (torn || !metadata?.eligible || !Number.isSafeInteger(target) || target < 0 || target >= metadata.total
+      || !['playing', 'paused', 'ended'].includes(state)) return false
+    moveToPage(target, 'seek')
+    return true
+  }
   async function request() {
     if (torn || inFlight) return inFlight
     if (config.error || !config.project?.trim() || !config.task?.trim()) return
@@ -284,27 +429,31 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     data = null
     dutySteps = []
     timeline = null
+    metadata = null
+    pendingMove = null
+    cancelPages()
+    pages.clear()
+    pageStart = 0
     index = -1
     position = 0
     publish('loading')
     inFlight = (async () => {
       try {
-        const result = await Promise.race([
-          (async () => {
-            const response = await fetch(`/api/visualization/history?${new URLSearchParams({ project: config.project, task: config.task })}`, {
-              signal: activeController.signal, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin',
-            })
-            const body = await readHistoryBody(response)
-            return { ok: response.ok, body: JSON.parse(body) }
-          })(),
-          new Promise((_, reject) => {
-            requestTimer = setTimeout(() => { activeController.abort(); reject(new Error('history-timeout')) }, REQUEST_TIMEOUT_MS)
-          }),
-        ])
+        const history = await fetchHistory(config, activeController)
         if (torn || mine !== requestGeneration || activeController.signal.aborted) return
-        if (!result.ok || result.body?.ok !== true) throw new Error('history-read-failed')
-        if (!validateDashboardHistory(result.body.data, config)) throw new Error('invalid-history')
-        const history = result.body.data
+        if (history?.schema === 'avo.maw-history/2') {
+          if (!validateHistoryMetadata(history, config)) throw new Error('invalid-history')
+          metadata = history
+          if (!history.eligible) {
+            publish('unavailable', 'history-unavailable')
+            return
+          }
+          const first = await loadPage(0)
+          if (!first || torn || mine !== requestGeneration) return
+          adoptFirstPage(first)
+          return
+        }
+        if (!validateDashboardHistory(history, config)) throw new Error('invalid-history')
         if (!history.eligible || !history.steps.length) {
           data = history
           publish('unavailable', 'history-unavailable')
@@ -318,23 +467,36 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
         restart()
       } catch (error) {
         activeController.abort()
-        if (!torn && mine === requestGeneration) {
-          const code = ['history-too-large', 'history-timeout', 'invalid-history', 'history-timeline-invalid'].includes(error?.message) ? error.message : 'history-read-failed'
-          publish('error', code)
-        }
+        if (!torn && mine === requestGeneration) publish('error', errorCode(error))
       } finally {
-        clearTimeout(requestTimer)
         if (mine === requestGeneration) { controller = null; inFlight = null }
       }
     })()
     return inFlight
   }
+  function adoptFirstPage(page) {
+    const compiled = prepare(page)
+    // Take ownership only after both the first page and its playback plan validate.
+    const warnings = [...new Set([...page.warnings, ...(compiled.warnings || [])])]
+    data = { ...page, warnings, complete: page.complete && !(compiled.warnings?.length) }
+    timeline = compiled
+    onStart()
+    adoptPage(data, 0, 0, 'restart', true)
+  }
   function toggle() {
     if (torn) return
+    if (pendingMove) {
+      pendingMove.resume = !pendingMove.resume
+      allowPausedLocation = false
+      animationPause(!pendingMove.resume)
+      publish(pendingMove.resume ? 'playing' : 'paused')
+      return
+    }
     if (state === 'playing') {
       advance(Date.now())
       stopClock()
       if (state === 'ended') { publish('ended'); return }
+      if (pendingMove) pendingMove.resume = false
       allowPausedLocation = false // ordinary pause never continues a positioning motion
       publish('paused')
       animationPause(true)
@@ -352,7 +514,10 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     if (!object(command) || command.schema !== 'avo.dashboard.history-command/1'
       || command.project !== config.project || command.task !== config.task) return
     if (command.command === 'toggle') toggle()
-    else if (command.command === 'seek') seek(command.position_ms)
+    else if (command.command === 'seek') {
+      if (metadata) seekStep(command.step_index)
+      else seek(command.position_ms)
+    }
     else if (command.command === 'restart') { if (data?.eligible) restart() }
     else if (command.command === 'status') publish(state, current.code)
   }
@@ -365,13 +530,14 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
         request()
       }
     },
-    toggle, restart, seek,
-    isActive: () => ['playing', 'paused', 'ended'].includes(state),
+    toggle, restart, seek, seekStep,
+    isActive: () => (metadata !== null && data !== null) || ['playing', 'paused', 'ended'].includes(state),
     destroy() {
       torn = true
       requestGeneration += 1
       controller?.abort()
-      clearTimeout(requestTimer)
+      cancelPages()
+      pages.clear()
       stopClock()
       scope?.removeEventListener?.('message', receive)
       for (const svg of scope?.document?.querySelectorAll?.('svg') || []) svg.unpauseAnimations?.()
