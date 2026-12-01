@@ -161,6 +161,19 @@ describe('ControlPanel — presence rail render contract', () => {
     expect(html).not.toContain('data-dashboard-clock')
   })
 
+  it.each([
+    ['live', { integration: 'dashboard' }, false],
+    ['replay', { integration: 'dashboard', dashboardHistory: { state: 'paused' } }, false],
+    ['standalone', {}, true],
+  ])('keeps the blocked role status and scopes the attention strip to standalone Office (%s)', async (_mode, state, showStrip) => {
+    const { html } = await renderControlPanelWithMockStore({
+      ...state,
+      externalStatus: { dev: { status: 'blocked', task: 'Edit' } },
+    })
+    expect(html).toContain('<span class="sr-only">blocked</span>')
+    expect(html.includes('data-attention-strip')).toBe(showStrip)
+  })
+
   it('labels historical scenes and derives pause controls from the replay clock', async () => {
     const { html } = await renderControlPanelWithMockStore({
       integration: 'dashboard', isPaused: true,

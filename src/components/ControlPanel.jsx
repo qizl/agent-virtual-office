@@ -451,7 +451,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
         </div>
       )}
 
-      {attention.count > 0 && !rosterMode && (
+      {!isDashboard && attention.count > 0 && !rosterMode && (
         <div
           className="mb-1 mx-auto flex max-w-[min(720px,100%)] items-center justify-center gap-1.5 rounded border border-red-200/70 bg-red-50/90 px-2 py-1 text-[11px] font-medium text-red-700 shadow-sm dark:border-red-800/70 dark:bg-red-900/25 dark:text-red-300"
           data-attention-strip="1"

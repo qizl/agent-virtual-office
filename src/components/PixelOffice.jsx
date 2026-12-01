@@ -12,7 +12,7 @@ import { startWorkflowHandoffs } from '../inference/workflowHandoff'
 import { juiceForEvent } from '../systems/eventJuice'
 import { gateWaiting, GATE_SHEET_CAP } from '../systems/reviewGate'
 import { themeOverlay, cappedThemeOpacity } from '../systems/theme'
-import { CARD, SCENE, SIGNS } from '../systems/officePalette'
+import { SCENE, SIGNS } from '../systems/officePalette'
 import { eventName, charName, t, useLocale } from '../i18n'
 import AgentCharacter from './AgentCharacter'
 import PairLinkOverlay from './PairLink'
@@ -796,7 +796,7 @@ function mawHandoffMemberName(agents, memberId) {
   return member ? charName(member.id, member.maw) : null
 }
 
-function MawResultMarker({ marker }) {
+function MawResultAnnouncement({ marker }) {
   const senderKey = marker?.sender_member_id
   const recipientKey = marker?.recipient_member_id
   const sender = useOfficeStore((s) => mawHandoffMemberName(s.agents, senderKey))
@@ -806,8 +806,7 @@ function MawResultMarker({ marker }) {
   if (!label) return null
 
   return (
-    <div data-maw-handoff-phase={phase} style={{ padding: '4px 9px', background: CARD.paper,
-      border: `1px solid ${CARD.line}`, borderRadius: 6 }}>
+    <div data-maw-handoff-phase={phase}>
       {sender && recipient && <div>{sender} → {recipient}</div>}
       <div>{label}</div>
     </div>
@@ -817,7 +816,7 @@ function MawResultMarker({ marker }) {
 const EMPTY_HANDOFF_MARKERS = []
 const MAX_HANDOFF_FALLBACKS = 2
 
-function MawHandoffNotice({ stale, historical, incomplete }) {
+function MawHandoffAnnouncements({ stale, historical, incomplete }) {
   const primary = useOfficeStore((s) => historical ? s.dashboardHistoryPresentation?.role_handoff : s.mawHandoffMarker)
   const fallbacks = useOfficeStore((s) => historical ? EMPTY_HANDOFF_MARKERS : s.mawHandoffFallbacks ?? EMPTY_HANDOFF_MARKERS)
   const markers = primary ? [primary] : []
@@ -833,16 +832,11 @@ function MawHandoffNotice({ stale, historical, incomplete }) {
     }
   }
   return (
-    <div style={{ position: 'absolute', zIndex: 1, left: 0, right: 0, top: '6%', textAlign: 'center',
-      pointerEvents: 'none', font: `12px ${CARD.font}`, color: CARD.ink }}>
-      <div role="status" aria-live="polite" aria-atomic="false"
-        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-        {!stale && markers.map((marker) => <MawResultMarker key={marker.result_id} marker={marker} />)}
+    <div className="sr-only">
+      <div role="status" aria-live="polite" aria-atomic="false">
+        {!stale && markers.map((marker) => <MawResultAnnouncement key={marker.result_id} marker={marker} />)}
       </div>
-      {!stale && incomplete && <div data-maw-handoff-incomplete="" style={{ marginTop: 2, color: CARD.ink,
-        background: CARD.paper, display: 'inline-block', padding: '2px 6px', borderRadius: 4 }}>
-        {t('maw.handoff.incomplete')}
-      </div>}
+      {!stale && incomplete && <div data-maw-handoff-incomplete="">{t('maw.handoff.incomplete')}</div>}
     </div>
   )
 }
@@ -1641,8 +1635,8 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
       </div>
     </div>
   ) : null
-  const mawHandoffNotice = isMaw && isDashboard ? (
-    <MawHandoffNotice stale={mawStale} historical={Boolean(mawMeta?.dashboard_history)}
+  const mawHandoffAnnouncements = isMaw && isDashboard ? (
+    <MawHandoffAnnouncements stale={mawStale} historical={Boolean(mawMeta?.dashboard_history)}
       incomplete={mawMeta?.role_handoffs?.coverage === 'partial'} />
   ) : null
 
@@ -1666,7 +1660,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         {mawEmptyNotice}
         {mawStaleNotice}
         {mawDegradedNotice}
-        {mawHandoffNotice}
+        {mawHandoffAnnouncements}
         {svgElement}
       </div>
     )
@@ -1686,7 +1680,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         {mawEmptyNotice}
         {mawStaleNotice}
         {mawDegradedNotice}
-        {mawHandoffNotice}
+        {mawHandoffAnnouncements}
         {svgElement}
       </div>
       {cardInput && <CozyCardPreview input={cardInput} onClose={closeSceneCard} reducedMotion={reducedMotion} />}
