@@ -699,6 +699,7 @@ function applyMawSnapshotImpl(s, envelope) {
     handoff_state: snapshot?.handoff_state ?? null,
     handoffs: snapshot?.handoffs ?? [],
     role_handoffs: snapshot?.role_handoffs ?? null,
+    activity_feed: historical ? envelope.dashboard_activity ?? null : snapshot?.activity_feed ?? null,
   }
   const agents = historical ? {} : { ...s.agents }
   const desired = new Map()

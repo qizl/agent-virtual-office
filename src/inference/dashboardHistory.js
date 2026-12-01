@@ -1,4 +1,4 @@
-import { validateDashboardSnapshot } from './dashboardSnapshot.js'
+import { DASHBOARD_ACTIVITY_LIMIT, recordedActivityStep, validateDashboardSnapshot } from './dashboardSnapshot.js'
 import { HISTORY_MAX_OPENING_MS, HISTORY_MAX_STEP_MS, HISTORY_MAX_TOTAL_MS } from './dashboardHistoryChoreography.js'
 
 export const HISTORY_STEP_MS = 4000
@@ -97,6 +97,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
   let requestTimer = null
   let timer = null
   let data = null
+  let activitySteps = []
   let timeline = null
   let state = 'live'
   let index = -1
@@ -192,9 +193,14 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     index = stepIndex(position)
     const step = position === duration() ? { ...data.steps[index], snapshot: data.final_snapshot,
       cue: { actor_member_id: null, activity: 'terminal', task: null, related_member_ids: [] } } : data.steps[index]
+    const events = []
+    for (let i = index; i >= 0 && events.length < DASHBOARD_ACTIVITY_LIMIT; i--) {
+      if (activitySteps[i]) events.push(activitySteps[i])
+    }
     onFrame(position === duration() ? data.final_snapshot : step.snapshot,
       { step, index, position_ms: position, reason, plan: timeline.plans[index],
-        step_start_ms: stepStart(), step_duration_ms: stepDuration() })
+        step_start_ms: stepStart(), step_duration_ms: stepDuration(),
+        activity: { coverage: data.complete ? 'complete' : 'partial', events } })
   }
   function advance(now) {
     let elapsed = Math.max(0, now - lastTick)
@@ -270,6 +276,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
     controller = new AbortController()
     const activeController = controller
     data = null
+    activitySteps = []
     timeline = null
     index = -1
     position = 0
@@ -300,6 +307,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
         timeline = prepare(history)
         const warnings = [...new Set([...history.warnings, ...(timeline.warnings || [])])]
         data = { ...history, complete: history.complete && !(timeline.warnings?.length), warnings }
+        activitySteps = history.steps.map(recordedActivityStep)
         onStart()
         restart()
       } catch (error) {

@@ -169,7 +169,7 @@ export function startDashboardIntegration(store, config = detectIntegrationConfi
       const positions = Object.fromEntries(Object.entries(before.agents).map(([id, agent]) =>
         [id, before.dashboardHistoryPresentation?.agents[id]?.position || agent.position]))
       store.getState().applyMawSnapshot({ server_epoch: 0, seq: ++historySeq,
-        snapshot: normalizeDashboardSnapshot(snapshot), dashboard_history: true })
+        snapshot: normalizeDashboardSnapshot(snapshot), dashboard_history: true, dashboard_activity: context.activity })
       const agents = Object.fromEntries(Object.entries(store.getState().agents).map(([id, agent]) => [id,
         historyRoster[id] ? { ...agent, maw: { ...agent.maw,
           workSeat: historyRoster[id].maw.workSeat, restSeat: historyRoster[id].maw.restSeat } } : agent]))

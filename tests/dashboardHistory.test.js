@@ -52,6 +52,32 @@ beforeEach(() => {
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Recorded history boundary', () => {
+  it('rebuilds the bounded clipboard from the current step on seek, completion and restart', async () => {
+    const record = fixture()
+    const member = { id: 'reviewer-2', role: 'reviewer', status: 'working' }
+    const pending = { ...record.steps[0], snapshot: { ...record.steps[0].snapshot, members: [member] },
+      cue: { actor_member_id: member.id }, work_title: 'Protocol review' }
+    const steps = Array.from({ length: 22 }, (_, i) => ({ ...pending, id: `event-${i}`, label: `Milestone ${i}` }))
+    const last = { id: 'final:observation', kind: 'final-snapshot', label: 'Current terminal observation',
+      recorded_at: null, source_refs: ['workflow.json'], snapshot: record.final_snapshot }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(fixture({ steps: [...steps, last] }))))
+    const p = player()
+    const activity = () => p.onFrame.mock.lastCall[1].activity
+    p.controller.onTerminal('completed-with-findings', true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(activity()).toEqual({ coverage: 'partial', events: [{
+      id: 'event-0', kind: 'task-result', label: 'Milestone 0', recorded_at: null,
+      actor_member_id: 'reviewer-2', work_title: 'Protocol review',
+    }] })
+    p.controller.toggle()
+    p.controller.seek(p.state().duration_ms)
+    expect(activity().events.map((event) => event.id)).toEqual(steps.slice(2).reverse().map((step) => step.id))
+    p.controller.seek(0)
+    expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
+    p.controller.restart()
+    expect(activity().events.map((event) => event.id)).toEqual(['event-0'])
+  })
+
   it('accepts partial recorded history while rejecting swapped binding, invalid frames, duplicate milestones and terminal conflicts', () => {
     expect(validateDashboardHistory(fixture(), config)).toBe(true)
     expect(validateDashboardHistory(fixture({ steps: [] }), config)).toBe(true)

@@ -18,6 +18,10 @@ const DUTY_PHASES = ['assigned', 'entered', 'submitted', 'consumed', 'blocked']
 const MAX_DUTY_ITEMS = 3
 const MAX_ROLE_HANDOFFS = 16
 const MAX_ACTIVE_DUTY_IDS = 200
+export const DASHBOARD_ACTIVITY_LIMIT = 20
+const activityKinds = new Set(['task-publication', 'task-entered', 'task-result', 'task-blocker',
+  'result-consumed', 'work-skipped'])
+const activityRoleId = /^(decision-maker|executor|manager|reviewer)-[1-9][0-9]*$/
 
 /** Compare producer timestamps without rounding their recorded microseconds. */
 export function recordedTimeMicros(value) {
@@ -30,6 +34,58 @@ export function recordedTimeMicros(value) {
   if (!Number.isFinite(wallTime) || !Number.isFinite(epoch)
     || new Date(wallTime).toISOString().slice(0, 19) !== wholeSecond) return null
   return BigInt(epoch) * 1000n + BigInt(fraction.padEnd(6, '0'))
+}
+
+export function activityActorRole(id) {
+  return typeof id === 'string' && id.length <= 64 ? activityRoleId.exec(id)?.[1] : undefined
+}
+
+function activityWorkTitle(title) {
+  if (typeof title === 'string' && title.length <= 180 && title.trim() && [...title].length <= 90) return title
+}
+
+function activityActorId(id, members) {
+  const role = activityActorRole(id)
+  if (role && members.some((member) => member.id === id && member.role === role)) return id
+}
+
+function normalizeLiveActivity(feed, members, sampledAt) {
+  if (!allowedKeys(feed, ['version', 'coverage', 'events']) || feed.version !== 1
+    || !['complete', 'partial'].includes(feed.coverage)
+    || !Array.isArray(feed.events) || feed.events.length > DASHBOARD_ACTIVITY_LIMIT)
+    return { coverage: 'partial', events: [] }
+
+  const sampleEnd = (BigInt(sampledAt) + 1n) * 1000n
+  const ids = new Map()
+  for (const event of feed.events) {
+    if (roleRecordId(event?.id)) ids.set(event.id, (ids.get(event.id) ?? 0) + 1)
+  }
+  const rows = []
+  for (const event of feed.events) {
+    if (!allowedKeys(event, ['id', 'kind', 'label', 'recorded_at', 'actor_member_id', 'work_title'])
+      || ids.get(event.id) !== 1 || !activityKinds.has(event.kind)
+      || typeof event.label !== 'string' || !event.label.trim() || event.label.length > 200) continue
+    const at = recordedTimeMicros(event.recorded_at)
+    const actor = activityActorId(event.actor_member_id, members)
+    const title = activityWorkTitle(event.work_title)
+    if (at === null || at >= sampleEnd || (event.actor_member_id !== undefined && !actor)
+      || (event.work_title !== undefined && !title)) continue
+    rows.push({ at, event: { id: event.id, kind: event.kind, label: event.label, recorded_at: event.recorded_at,
+      ...(actor && { actor_member_id: actor }), ...(title && { work_title: title }) } })
+  }
+  rows.sort((a, b) => a.at === b.at ? 0 : a.at > b.at ? -1 : 1)
+  return { coverage: rows.length === feed.events.length ? feed.coverage : 'partial', events: rows.map((row) => row.event) }
+}
+
+// A validated step proves its actor using its own roster, including actors
+// that are absent from later replay frames.
+export function recordedActivityStep(step) {
+  if (step.kind === 'final-snapshot') return null
+  const actor = activityActorId(step.cue?.actor_member_id, step.snapshot.members)
+  const title = activityWorkTitle(step.work_title)
+  return { id: step.id, kind: step.kind, label: step.label,
+    recorded_at: recordedTimeMicros(step.recorded_at) === null ? null : step.recorded_at,
+    ...(actor && { actor_member_id: actor }), ...(title && { work_title: title }) }
 }
 
 function validDutyFact(item) {
@@ -90,7 +146,8 @@ export function normalizeDashboardSnapshot(snapshot) {
   if (!snapshot) return snapshot
   const hasDutyFacts = snapshot.members.some((member) => Object.hasOwn(member, 'duty_facts'))
   const hasRoleHandoffs = Object.hasOwn(snapshot, 'role_handoffs')
-  if (!hasDutyFacts && !hasRoleHandoffs) return snapshot
+  const hasActivity = Object.hasOwn(snapshot, 'activity_feed')
+  if (!hasDutyFacts && !hasRoleHandoffs && !hasActivity) return snapshot
   const normalized = { ...snapshot }
   if (hasDutyFacts) {
     normalized.members = snapshot.members.map((member) => {
@@ -102,6 +159,9 @@ export function normalizeDashboardSnapshot(snapshot) {
   }
   if (hasRoleHandoffs) {
     normalized.role_handoffs = normalizeRoleHandoffs(snapshot.role_handoffs, snapshot.members, snapshot.sampled_at)
+  }
+  if (hasActivity) {
+    normalized.activity_feed = normalizeLiveActivity(snapshot.activity_feed, snapshot.members, snapshot.sampled_at)
   }
   return normalized
 }
