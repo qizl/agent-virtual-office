@@ -3,17 +3,17 @@
 @source "./";
 @source "../index.html";
 
-.maw-role-duty-list {
+.atw-role-duty-list {
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
-.maw-role-history-scroll {
+.atw-role-history-scroll {
   scrollbar-color: transparent transparent;
 }
 
-.maw-role-history-scroll:hover,
-.maw-role-history-scroll:focus-visible {
+.atw-role-history-scroll:hover,
+.atw-role-history-scroll:focus-visible {
   scrollbar-color: auto;
 }
 

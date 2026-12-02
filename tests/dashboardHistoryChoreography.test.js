@@ -3,13 +3,13 @@ import { buildHistoryPresentation, HISTORY_MAX_OPENING_MS, HISTORY_MAX_STEP_MS, 
 import { historyRosterFor } from '../src/inference/dashboardIntegration.js'
 import { calculateJourney, doorPassageRect, isOnFloor, isOnObstacle } from '../src/systems/movementSystem.js'
 import { WALK_FRAME_INTERVAL } from '../src/systems/constants.js'
-import { MANAGER_GATE, STAGGER_MS } from '../src/systems/mawChoreography.js'
-import { mawHandoffId } from '../src/inference/dashboardSnapshot.js'
+import { MANAGER_GATE, STAGGER_MS } from '../src/systems/atwChoreography.js'
+import { atwHandoffId } from '../src/inference/dashboardSnapshot.js'
 
 const members = [{ id: 'dev', role: 'executor' }, { id: 'rev', role: 'reviewer' }]
 const agents = Object.fromEntries(members.map((member, i) => [`${member.id}~${member.role}`, {
-  id: `${member.id}~${member.role}`, mawMember: true, status: 'idle', position: { x: 650 + i * 45, y: 300 },
-  maw: { key: member.id, role: member.role, workSeat: { x: 340 + i * 120, y: 364 },
+  id: `${member.id}~${member.role}`, atwMember: true, status: 'idle', position: { x: 650 + i * 45, y: 300 },
+  atw: { key: member.id, role: member.role, workSeat: { x: 340 + i * 120, y: 364 },
     restSeat: { x: 650 + i * 45, y: 300 }, verdict: null },
 }]))
 function step(activity = 'work', actor = 'dev', overrides = {}) {
@@ -46,7 +46,7 @@ describe('Evidence-bound history presentation', () => {
   })
 
   it('retains a failed reviewer result as a completed review, not invented developer work', () => {
-    const reviewer = { ...agents['rev~reviewer'], status: 'done', maw: { ...agents['rev~reviewer'].maw, verdict: 'fail' } }
+    const reviewer = { ...agents['rev~reviewer'], status: 'done', atw: { ...agents['rev~reviewer'].atw, verdict: 'fail' } }
     const scene = sampleHistoryPresentation(buildHistoryPresentation(step('result', 'rev'), { ...agents, 'rev~reviewer': reviewer }, {}, context()), progress(2000))
     expect(scene.agents['rev~reviewer']).toMatchObject({ behavior: 'scratch-head', expression: 'confused' })
     expect(reviewer.status).toBe('done')
@@ -107,7 +107,7 @@ function handoffStep(kind = 'submission') {
     { id: 'rev', role: 'reviewer', status: result ? 'done' : 'planning', task_kind: 'review', round: 1,
       verdict: result ? 'fail' : null, current_task: reviewTask },
   ] }, cue: { actor_member_id: 'rev', activity: result ? 'result' : 'publication', task: reviewTask,
-    related_member_ids: ['dev'], handoff: { id: mawHandoffId(kind, result ? 'rev' : 'dev', result ? 'dev' : 'rev',
+    related_member_ids: ['dev'], handoff: { id: atwHandoffId(kind, result ? 'rev' : 'dev', result ? 'dev' : 'rev',
       result ? reviewTask.source_ref : devTask.source_ref, result ? devTask.source_ref : reviewTask.source_ref), kind, sender_member_id: result ? 'rev' : 'dev',
       recipient_member_id: result ? 'dev' : 'rev', source_task: result ? reviewTask.source_ref : devTask.source_ref,
       target_task: result ? devTask.source_ref : reviewTask.source_ref } } }
@@ -122,7 +122,7 @@ describe('Compiled handoff timeline', () => {
     const readyTimeline = prepareHistoryTimeline([ready, secondReady], agents)
     for (const plan of readyTimeline.plans) {
       for (const [id, entry] of Object.entries(plan.entries)) {
-        expect(entry.base).toEqual(agents[id].maw.restSeat)
+        expect(entry.base).toEqual(agents[id].atw.restSeat)
         expect(entry.segments[0].distance).toBe(0)
       }
     }
@@ -137,20 +137,20 @@ describe('Compiled handoff timeline', () => {
     expect(first.entries['dev~executor'].segments[0].distance).toBeGreaterThan(0)
     expect(first.entries['rev~reviewer'].segments[0].distance).toBeGreaterThan(0)
     for (const [id, entry] of Object.entries(next.entries)) {
-      expect(entry.base).toEqual(agents[id].maw.workSeat)
+      expect(entry.base).toEqual(agents[id].atw.workSeat)
       expect(entry.segments[0].distance).toBe(0)
       expect(sampleHistoryPresentation(next, progress(next.duration_ms)).agents[id].position)
-        .toMatchObject(agents[id].maw.workSeat)
+        .toMatchObject(agents[id].atw.workSeat)
     }
   })
 
   it('keeps queued walkers at their seats and releases the shared door before the previous walker reaches its work post', () => {
     const office = structuredClone(agents)
-    office['dev~executor'].maw.workSeat = { x: 140, y: 275 }
-    office['rev~reviewer'].maw.workSeat = { x: 140, y: 385 }
+    office['dev~executor'].atw.workSeat = { x: 140, y: 275 }
+    office['rev~reviewer'].atw.workSeat = { x: 140, y: 385 }
     office['manager~manager'] = {
-      id: 'manager~manager', mawMember: true, status: 'idle', position: { x: 735, y: 285 },
-      maw: { key: 'manager', role: 'manager', restSeat: { x: 735, y: 285 }, workSeat: MANAGER_GATE },
+      id: 'manager~manager', atwMember: true, status: 'idle', position: { x: 735, y: 285 },
+      atw: { key: 'manager', role: 'manager', restSeat: { x: 735, y: 285 }, workSeat: MANAGER_GATE },
     }
     const publication = {
       id: 'dispatch-first',
@@ -170,7 +170,7 @@ describe('Compiled handoff timeline', () => {
     const departure = secondEntry.segments[0].start_ms
     expect(firstEntry.segments[0].start_ms).toBe(0)
     expect(departure).toBeGreaterThanOrEqual(STAGGER_MS)
-    expect(sample(departure - 1)[second]).toMatchObject({ isMoving: false, position: office[second].maw.restSeat })
+    expect(sample(departure - 1)[second]).toMatchObject({ isMoving: false, position: office[second].atw.restSeat })
     expect(sample(departure + 25)[first].isMoving).toBe(true)
     expect(sample(departure + 25)[second].isMoving).toBe(true)
     const door = doorPassageRect('mainToMeeting')
@@ -184,18 +184,18 @@ describe('Compiled handoff timeline', () => {
     expect(crosses).toEqual(new Set(Object.keys(office)))
     const atWork = sampleHistoryPresentation(steady, progress(1)).agents
     for (const [id, agent] of Object.entries(office)) {
-      expect(sample(opening.duration_ms)[id]).toMatchObject({ isMoving: false, position: agent.maw.workSeat })
-      expect(atWork[id]).toMatchObject({ isMoving: false, position: agent.maw.workSeat })
+      expect(sample(opening.duration_ms)[id]).toMatchObject({ isMoving: false, position: agent.atw.workSeat })
+      expect(atWork[id]).toMatchObject({ isMoving: false, position: agent.atw.workSeat })
     }
   })
 
   it('uses the live departure interval when routes do not share doors', () => {
     const office = structuredClone(agents)
     office['rev~reviewer'].position = { x: 510, y: 365 }
-    office['rev~reviewer'].maw.restSeat = office['rev~reviewer'].position
+    office['rev~reviewer'].atw.restSeat = office['rev~reviewer'].position
     office['manager~manager'] = {
-      id: 'manager~manager', mawMember: true, status: 'idle', position: { x: 175, y: 183 },
-      maw: { key: 'manager', role: 'manager', restSeat: { x: 175, y: 183 }, workSeat: MANAGER_GATE },
+      id: 'manager~manager', atwMember: true, status: 'idle', position: { x: 175, y: 183 },
+      atw: { key: 'manager', role: 'manager', restSeat: { x: 175, y: 183 }, workSeat: MANAGER_GATE },
     }
     const record = step('work')
     record.snapshot.members.push({ id: 'manager', role: 'manager', status: 'idle' })
@@ -206,10 +206,10 @@ describe('Compiled handoff timeline', () => {
 
   it('keeps terminal return animated on the terminal record before holding the final rest scene', () => {
     const office = structuredClone(agents)
-    office['dev~executor'].position = { ...office['dev~executor'].maw.workSeat }
-    office['rev~reviewer'].position = { ...office['rev~reviewer'].maw.workSeat }
-    office['dev~executor'].maw.restSeat = { x: 650, y: 300 }
-    office['rev~reviewer'].maw.restSeat = { x: 695, y: 300 }
+    office['dev~executor'].position = { ...office['dev~executor'].atw.workSeat }
+    office['rev~reviewer'].position = { ...office['rev~reviewer'].atw.workSeat }
+    office['dev~executor'].atw.restSeat = { x: 650, y: 300 }
+    office['rev~reviewer'].atw.restSeat = { x: 695, y: 300 }
     const record = step('work')
     const finalSnapshot = { terminal: 'completed', members: [
       { id: 'dev', status: 'done' }, { id: 'rev', status: 'done' },
@@ -223,11 +223,11 @@ describe('Compiled handoff timeline', () => {
     const animated = sampleHistoryPresentation(frame, progress(plan.duration_ms - 1000))
     expect(animated.agents['dev~executor'].isMoving).toBe(true)
     expect(animated.agents['dev~executor'].behavior).toBe('idle')
-    expect(animated.agents['dev~executor'].position).not.toEqual(office['dev~executor'].maw.workSeat)
+    expect(animated.agents['dev~executor'].position).not.toEqual(office['dev~executor'].atw.workSeat)
     const ended = buildHistoryPresentation(terminalStep, office, {}, { reason: 'end', index: 0,
       position_ms: timeline.duration_ms, step_start_ms: 0, plan })
     expect(sampleHistoryPresentation(ended, progress(plan.duration_ms)).agents['dev~executor'])
-      .toMatchObject({ isMoving: false, position: office['dev~executor'].maw.restSeat })
+      .toMatchObject({ isMoving: false, position: office['dev~executor'].atw.restSeat })
   })
 
   it('keeps the opening walk usable for the maximum validated roster', () => {
@@ -245,8 +245,8 @@ describe('Compiled handoff timeline', () => {
     const start = sampleHistoryPresentation(opening, progress(0)).agents
     const end = sampleHistoryPresentation(opening, progress(opening.duration_ms)).agents
     for (const [id, agent] of Object.entries(roster)) {
-      expect(start[id].position).toMatchObject(agent.maw.restSeat)
-      expect(end[id]).toMatchObject({ isMoving: false, position: agent.maw.workSeat })
+      expect(start[id].position).toMatchObject(agent.atw.restSeat)
+      expect(end[id]).toMatchObject({ isMoving: false, position: agent.atw.workSeat })
     }
   })
 
@@ -258,8 +258,8 @@ describe('Compiled handoff timeline', () => {
     expect(Object.keys(timeline.plans[0].entries)).toEqual(['dev~executor'])
     const second = timeline.plans[1]
     expect(second.entries['dev~executor'].segments[0].distance).toBe(0)
-    expect(second.entries['rev~reviewer'].from).toEqual(agents['rev~reviewer'].maw.restSeat)
-    expect(second.entries['rev~reviewer'].base).toEqual(agents['rev~reviewer'].maw.workSeat)
+    expect(second.entries['rev~reviewer'].from).toEqual(agents['rev~reviewer'].atw.restSeat)
+    expect(second.entries['rev~reviewer'].base).toEqual(agents['rev~reviewer'].atw.workSeat)
   })
 
   it('returns a failed review handoff to both work posts and holds them through neutral rework records', () => {
@@ -275,7 +275,7 @@ describe('Compiled handoff timeline', () => {
     expect(handoff.entries['rev~reviewer'].gesture).toEqual({ behavior: 'scratch-head', expression: 'confused' })
     for (const [id, agent] of Object.entries(agents)) {
       expect(sampleHistoryPresentation(handoff, progress(handoff.duration_ms)).agents[id].position)
-        .toMatchObject(agent.maw.workSeat)
+        .toMatchObject(agent.atw.workSeat)
       expect(timeline.plans[2].entries[id].segments[0].distance).toBe(0)
     }
     expect(review.snapshot.members[1]).toMatchObject({ status: 'done', verdict: 'fail' })
@@ -286,7 +286,7 @@ describe('Compiled handoff timeline', () => {
       cue: { activity: 'terminal', actor_member_id: null, task: null, related_member_ids: [] } }
     const timeline = prepareHistoryTimeline([step('work'), terminal], agents)
     for (const [id, agent] of Object.entries(agents)) {
-      expect(timeline.plans[1].entries[id].base).toEqual(agent.maw.restSeat)
+      expect(timeline.plans[1].entries[id].base).toEqual(agent.atw.restSeat)
       expect(timeline.plans[1].entries[id].segments[0].distance).toBeGreaterThan(0)
       expect(prepareHistoryTimeline([terminal], agents).plans[0].entries[id].segments[0].distance).toBe(0)
     }
@@ -306,7 +306,7 @@ describe('Compiled handoff timeline', () => {
     const approach = sample(plan.handoff.talk_start_ms)
     expect(approach.agents['dev~executor']).toMatchObject({ behavior: 'chat', isMoving: false })
     expect(approach.agents['rev~reviewer']).toMatchObject({ behavior: 'chat', isMoving: false })
-    expect(approach.agents['rev~reviewer'].position).toMatchObject(agents['rev~reviewer'].maw.workSeat)
+    expect(approach.agents['rev~reviewer'].position).toMatchObject(agents['rev~reviewer'].atw.workSeat)
     expect(Math.hypot(approach.agents['dev~executor'].position.x - approach.agents['rev~reviewer'].position.x,
       approach.agents['dev~executor'].position.y - approach.agents['rev~reviewer'].position.y)).toBeGreaterThanOrEqual(32)
     expect(approach.agents['dev~executor'].facing).not.toBe(approach.agents['rev~reviewer'].facing)
@@ -316,10 +316,10 @@ describe('Compiled handoff timeline', () => {
         expect(Math.hypot(before.x - after.x, before.y - after.y)).toBeLessThan(1)
       }
     }
-    expect(sample(plan.duration_ms).agents['dev~executor'].position).toMatchObject(agents['dev~executor'].maw.workSeat)
+    expect(sample(plan.duration_ms).agents['dev~executor'].position).toMatchObject(agents['dev~executor'].atw.workSeat)
     const entry = plan.entries['dev~executor']
     const [arrival, approachWalk] = entry.segments
-    expect(arrival.path.at(-1)).toEqual(agents['dev~executor'].maw.workSeat)
+    expect(arrival.path.at(-1)).toEqual(agents['dev~executor'].atw.workSeat)
     expect(approachWalk.start_ms).toBeGreaterThanOrEqual(Math.max(
       ...Object.values(plan.entries).map((walk) => walk.segments[0].end_ms),
     ))
@@ -353,8 +353,8 @@ describe('Compiled handoff timeline', () => {
 
   it('includes terminal return home in the last recorded step and seeks along that same route', () => {
     const office = structuredClone(agents)
-    office['dev~executor'].maw.restSeat = { x: 650, y: 300 }
-    office['rev~reviewer'].maw.restSeat = { x: 695, y: 300 }
+    office['dev~executor'].atw.restSeat = { x: 650, y: 300 }
+    office['rev~reviewer'].atw.restSeat = { x: 695, y: 300 }
     const record = step('work')
     const finalSnapshot = { terminal: 'completed', members: [
       { id: 'dev', status: 'done' }, { id: 'rev', status: 'idle' },
@@ -374,7 +374,7 @@ describe('Compiled handoff timeline', () => {
       progress(plan.duration_ms, { locating, transition_elapsed_ms }))
     expect(sample(0).agents['dev~executor']).toMatchObject({ position: visible['dev~executor'], isMoving: true })
     const arrived = sample(500)
-    expect(arrived.agents['dev~executor'].position).toMatchObject(office['dev~executor'].maw.restSeat)
+    expect(arrived.agents['dev~executor'].position).toMatchObject(office['dev~executor'].atw.restSeat)
     expect(arrived.agents['dev~executor'].behavior).toBe('idle')
     expect(arrived.agents['dev~executor'].isMoving).toBe(false)
     expect(sample(500, false).agents['dev~executor'].position).toEqual(arrived.agents['dev~executor'].position)
@@ -383,8 +383,8 @@ describe('Compiled handoff timeline', () => {
   it('degrades terminal return routes that exceed the per-step budget', () => {
     const office = structuredClone(agents)
     office['dev~executor'].position = { x: 340, y: 364 }
-    office['dev~executor'].maw.workSeat = { x: 340, y: 364 }
-    office['dev~executor'].maw.restSeat = { x: 10_000, y: 10_000 }
+    office['dev~executor'].atw.workSeat = { x: 340, y: 364 }
+    office['dev~executor'].atw.restSeat = { x: 10_000, y: 10_000 }
     const finalSnapshot = { terminal: 'completed', members: [{ id: 'dev', status: 'done' }] }
 
     const timeline = prepareHistoryTimeline([step('work')], office, finalSnapshot)
@@ -435,8 +435,8 @@ describe('Compiled handoff timeline', () => {
 
   it('keeps a 200-step timeline continuous when its final terminal return must degrade', () => {
     const office = structuredClone(agents)
-    office['dev~executor'].position = { ...office['dev~executor'].maw.workSeat }
-    office['dev~executor'].maw.restSeat = { x: 10_000, y: 10_000 }
+    office['dev~executor'].position = { ...office['dev~executor'].atw.workSeat }
+    office['dev~executor'].atw.restSeat = { x: 10_000, y: 10_000 }
     const records = Array.from({ length: 200 }, (_, index) => ({ ...step('work'), id: `terminal-limit-${index}` }))
     const finalSnapshot = { terminal: 'completed', members: [{ id: 'dev', status: 'done' }] }
 
@@ -470,13 +470,13 @@ describe('Compiled handoff timeline', () => {
       expect(timeline.plans[0].handoff).toBeNull()
     }
     const longHandoff = structuredClone(agents)
-    longHandoff['dev~executor'].maw.workSeat = { x: 10_000, y: 10_000 }
+    longHandoff['dev~executor'].atw.workSeat = { x: 10_000, y: 10_000 }
     const limited = prepareHistoryTimeline([handoffStep()], longHandoff)
     expect(limited.warnings).toContain('history-animation-incomplete')
     expect(limited.plans[0].handoff).toBeNull()
     expect(limited.plans[0].duration_ms).toBeGreaterThan(HISTORY_MAX_STEP_MS)
     expect(limited.plans[0].duration_ms).toBeLessThanOrEqual(HISTORY_MAX_OPENING_MS)
-    expect(limited.plans[0].entries['dev~executor'].segments[0].path.at(-1)).toEqual(longHandoff['dev~executor'].maw.workSeat)
+    expect(limited.plans[0].entries['dev~executor'].segments[0].path.at(-1)).toEqual(longHandoff['dev~executor'].atw.workSeat)
     const distant = structuredClone(agents)
     distant['dev~executor'].position = { x: 30_000, y: 30_000 }
     const openingLimit = prepareHistoryTimeline([handoffStep()], distant)
@@ -484,7 +484,7 @@ describe('Compiled handoff timeline', () => {
     expect(openingLimit.plans[0].handoff).toBeNull()
     expect(openingLimit.plans[0].duration_ms).toBe(4000)
     const stationary = structuredClone(agents)
-    for (const agent of Object.values(stationary)) agent.position = { ...agent.maw.workSeat }
+    for (const agent of Object.values(stationary)) agent.position = { ...agent.atw.workSeat }
     expect(prepareHistoryTimeline([step(), step()], stationary).duration_ms).toBe(8000)
   })
 })
@@ -547,7 +547,7 @@ describe('Continuous display positions', () => {
     const sample = (t) => sampleHistoryPresentation(plan, progress(t)).agents['dev~executor'].position
     expect(sample(0)).toMatchObject(from['dev~executor'])
     expect(sample(600)).not.toMatchObject(from['dev~executor'])
-    expect(sample(1200)).toMatchObject(agents['dev~executor'].maw.workSeat)
+    expect(sample(1200)).toMatchObject(agents['dev~executor'].atw.workSeat)
     expect(Math.hypot(sample(601).x - sample(600).x, sample(601).y - sample(600).y)).toBeLessThan(2)
     expect(sampleHistoryPresentation(plan, progress(600))).toEqual(sampleHistoryPresentation(plan, progress(600)))
   })

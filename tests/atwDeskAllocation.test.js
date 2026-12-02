@@ -18,10 +18,10 @@ const oldBindings = () => new Map([
 ])
 const envelope = (roster = members) => ({
   server_epoch: 1, seq: 1,
-  snapshot: { schema: 'avo.maw-snapshot/1', workflow: 'active', quality: 'ok', terminal: null,
+  snapshot: { schema: 'avo.atw-snapshot/1', workflow: 'active', quality: 'ok', terminal: null,
     sampled_at: 1, execution_state: 'started', members: roster },
 })
-const roleSeats = (agents) => Object.values(agents).filter((agent) => agent.maw.role !== 'manager')
+const roleSeats = (agents) => Object.values(agents).filter((agent) => agent.atw.role !== 'manager')
 const key = (point) => JSON.stringify(point)
 
 beforeAll(async () => {
@@ -29,13 +29,13 @@ beforeAll(async () => {
   vi.spyOn(Math, 'random').mockReturnValue(0.99)
   ;({ useOfficeStore: store } = await import('../src/systems/store.js'))
   ;({ historyRosterFor } = await import('../src/inference/dashboardIntegration.js'))
-  ;({ workSeatFor } = await import('../src/systems/mawChoreography.js'))
+  ;({ workSeatFor } = await import('../src/systems/atwChoreography.js'))
 })
 beforeEach(() => {
-  store.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null, isPaused: false })
-  store.getState().setMawWorkSeatCache(null)
+  store.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null, isPaused: false })
+  store.getState().setAtwWorkSeatCache(null)
 })
-afterAll(() => { store.getState().setMawWorkSeatCache(null); vi.restoreAllMocks() })
+afterAll(() => { store.getState().setAtwWorkSeatCache(null); vi.restoreAllMocks() })
 
 describe('Physical desks before office-floor overflow', () => {
   it('offers a real desk after the one-seat reviewer cluster is exhausted', () => {
@@ -43,30 +43,30 @@ describe('Physical desks before office-floor overflow', () => {
   })
 
   it('places all five non-manager members at distinct real desks', () => {
-    store.getState().applyMawSnapshot(envelope())
-    const seats = roleSeats(store.getState().agents).map((agent) => agent.maw.workSeat)
+    store.getState().applyAtwSnapshot(envelope())
+    const seats = roleSeats(store.getState().agents).map((agent) => agent.atw.workSeat)
     expect(seats.every(atDesk)).toBe(true)
     expect(new Set(seats.map(key)).size).toBe(5)
   })
 
   it('repairs old overflow on re-entry without moving established desk owners', () => {
     const cache = oldBindings()
-    store.getState().setMawWorkSeatCache(cache)
-    store.getState().applyMawSnapshot(envelope())
+    store.getState().setAtwWorkSeatCache(cache)
+    store.getState().applyAtwSnapshot(envelope())
     const agents = store.getState().agents
-    expect(atDesk(agents['r2~reviewer'].maw.workSeat)).toBe(true)
-    expect(agents['r2~reviewer'].position).toEqual(agents['r2~reviewer'].maw.workSeat)
+    expect(atDesk(agents['r2~reviewer'].atw.workSeat)).toBe(true)
+    expect(agents['r2~reviewer'].position).toEqual(agents['r2~reviewer'].atw.workSeat)
     for (const member of members.filter((m) => !['r2', 'mgr'].includes(m.id))) {
-      expect(agents[member.id + '~' + member.role].maw.workSeat).toEqual(cache.get(member.id))
+      expect(agents[member.id + '~' + member.role].atw.workSeat).toEqual(cache.get(member.id))
     }
   })
 
   it('uses the same real desk during recorded history compilation', () => {
     const roster = historyRosterFor([{ snapshot: { members } }], oldBindings())
-    expect(atDesk(roster['r2~reviewer'].maw.workSeat)).toBe(true)
-    expect(new Set(roleSeats(roster).map((agent) => key(agent.maw.workSeat))).size).toBe(5)
+    expect(atDesk(roster['r2~reviewer'].atw.workSeat)).toBe(true)
+    expect(new Set(roleSeats(roster).map((agent) => key(agent.atw.workSeat))).size).toBe(5)
     for (const member of members.filter((m) => !['r2', 'mgr'].includes(m.id))) {
-      expect(roster[member.id + '~' + member.role].maw.workSeat).toEqual(oldBindings().get(member.id))
+      expect(roster[member.id + '~' + member.role].atw.workSeat).toEqual(oldBindings().get(member.id))
     }
   })
 
@@ -75,8 +75,8 @@ describe('Physical desks before office-floor overflow', () => {
       { id: 'extra', role: 'reviewer', status: 'idle' }]
     const cache = new Map(desks.map((desk, i) => ['desk' + i, desk]))
     cache.set('extra', { x: 450, y: 300 })
-    store.getState().setMawWorkSeatCache(cache)
-    store.getState().applyMawSnapshot(envelope(roster))
-    expect(store.getState().agents['extra~reviewer'].maw.workSeat).toEqual(cache.get('extra'))
+    store.getState().setAtwWorkSeatCache(cache)
+    store.getState().applyAtwSnapshot(envelope(roster))
+    expect(store.getState().agents['extra~reviewer'].atw.workSeat).toEqual(cache.get('extra'))
   })
 })

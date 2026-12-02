@@ -11,11 +11,11 @@ import {
   wanderPoint,
   wanderCandidates,
   planChoreography,
-  startMawChoreography,
+  startAtwChoreography,
   STAGGER_MS,
   MANAGER_GATE,
   clampToMemberZone,
-} from '../src/systems/mawChoreography.js'
+} from '../src/systems/atwChoreography.js'
 
 // Zone rules (plan §5.1): the manager may enter every area; other members may
 // enter the meeting room, the main office and BOTH bottom rooms (lounge,
@@ -32,7 +32,7 @@ function member(id, role, status) {
   return { id, role, status }
 }
 
-describe('maw choreography planning', () => {
+describe('atw choreography planning', () => {
   it('rest seats land inside the meeting room, stay stable and seat everyone uniquely', () => {
     for (const id of ['aaa001', 'bbb002', 'ccc003']) {
       const { seat } = restSeatFor(id)
@@ -111,8 +111,8 @@ describe('maw choreography planning', () => {
   it('CR-8 free-roam: after all work completes every role — manager included — wanders without the 90s threshold', () => {
     const now = Date.now()
     const members = [
-      { id: 'mgr01~manager', maw: { role: 'manager' }, status: 'done' },
-      { id: 'exe01~executor', maw: { role: 'executor' }, status: 'idle' }, // fresh rest — no stretch recorded
+      { id: 'mgr01~manager', atw: { role: 'manager' }, status: 'done' },
+      { id: 'exe01~executor', atw: { role: 'executor' }, status: 'idle' }, // fresh rest — no stretch recorded
     ]
     const free = wanderCandidates({ members, workingSince: new Map(), restingSince: new Map(), now, freeRoam: true })
     expect(free.map((a) => a.id)).toEqual(['mgr01~manager', 'exe01~executor'])
@@ -126,8 +126,8 @@ describe('maw choreography planning', () => {
     const longAgo = now - 120_000 // well past LONG_WORK_MS
     const candidates = wanderCandidates({
       members: [
-        { id: 'mgr01~manager', maw: { role: 'manager' }, status: 'working' },
-        { id: 'exe01~executor', maw: { role: 'executor' }, status: 'working' },
+        { id: 'mgr01~manager', atw: { role: 'manager' }, status: 'working' },
+        { id: 'exe01~executor', atw: { role: 'executor' }, status: 'working' },
       ],
       workingSince: new Map([['mgr01~manager', longAgo], ['exe01~executor', longAgo]]),
       restingSince: new Map(),
@@ -208,7 +208,7 @@ describe('maw choreography planning', () => {
 // below stands in for the React journey engine (groupTarget → position), which
 // headless tests must simulate for "physical arrival" to mean anything.
 
-function envelope(members, seq = 1, workflow = 'MAW 执行与审核流程 · develop') {
+function envelope(members, seq = 1, workflow = 'ATW 执行与审核流程 · develop') {
   return {
     server_epoch: 1,
     seq,
@@ -223,7 +223,7 @@ function envelope(members, seq = 1, workflow = 'MAW 执行与审核流程 · dev
   }
 }
 
-function mawMember(id, role, status = 'working') {
+function atwMember(id, role, status = 'working') {
   return { id, role, status, label: `${id} · label`, detail: null, round: 1, task_kind: 'dev', verdict: null, terminate: null, stalled: false }
 }
 
@@ -253,20 +253,20 @@ function installWalker(store) {
 
 const near = (gt, seat, eps = 60) => Boolean(gt) && Math.hypot(gt.x - seat.x, gt.y - seat.y) < eps
 
-describe('startMawChoreography (controller)', () => {
+describe('startAtwChoreography (controller)', () => {
   beforeEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
     vi.useFakeTimers()
-    useOfficeStore.getState().setMawWorkSeatCache(null)
-    useOfficeStore.setState({ mode: 'maw', agents: {}, mawMeta: null })
+    useOfficeStore.getState().setAtwWorkSeatCache(null)
+    useOfficeStore.setState({ mode: 'atw', agents: {}, atwMeta: null })
   })
   afterEach(() => {
-    useOfficeStore.getState().setMawWorkSeatCache(null)
+    useOfficeStore.getState().setAtwWorkSeatCache(null)
     vi.useRealTimers()
   })
 
   it('the store publishes member walk targets OUTSIDE the entrance after avoidOverlap; the manager keeps the gate', () => {
-    useOfficeStore.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+    useOfficeStore.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
     const s = useOfficeStore.getState()
     s.setAgentGroupEvent('exe01~executor', { behavior: 'idle', expression: 'normal', bubble: null, groupTarget: { x: 300, y: 100 } })
     const memberGt = useOfficeStore.getState().agents['exe01~executor'].groupTarget
@@ -279,11 +279,11 @@ describe('startMawChoreography (controller)', () => {
 
   it('a long-working member takes a zone-safe wander and returns to the stable work seat', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1) // deterministic pick + 8.8s dwell
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')]))
       vi.advanceTimersByTime(94_999)
       randomSpy.mockReturnValueOnce(0.01) // the next team-wide 10% decision succeeds
       vi.advanceTimersByTime(1)
@@ -311,11 +311,11 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-6 misses consume the whole 15-second decision and the 10% boundary is exclusive', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.10)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(94_999)
       randomSpy.mockClear()
       vi.advanceTimersByTime(1)
@@ -337,20 +337,20 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-6 preserves the 90-second threshold and chooses at most one member per successful team decision', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.099)
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('exe01', 'executor'), mawMember('exe02', 'executor'),
-        mawMember('rev01', 'reviewer'), mawMember('mgr01', 'manager'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('exe01', 'executor'), atwMember('exe02', 'executor'),
+        atwMember('rev01', 'reviewer'), atwMember('mgr01', 'manager'),
       ]))
       vi.advanceTimersByTime(89_999)
       expect(Object.values(store.getState().agents).filter((a) => a.inGroupEvent)).toHaveLength(0)
       vi.advanceTimersByTime(5_001)
       const walking = Object.values(store.getState().agents).filter((a) => a.inGroupEvent)
       expect(walking).toHaveLength(1)
-      expect(walking[0].maw.role).not.toBe('manager')
+      expect(walking[0].atw.role).not.toBe('manager')
       vi.advanceTimersByTime(10_000)
       expect(Object.values(store.getState().agents).filter((a) => a.inGroupEvent).length).toBeLessThanOrEqual(1)
     } finally {
@@ -361,10 +361,10 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-6 empty candidate rounds consume their decision slot too', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
     try {
-      store.getState().applyMawSnapshot(envelope([]))
+      store.getState().applyAtwSnapshot(envelope([]))
       vi.advanceTimersByTime(5_000)
       expect(randomSpy).toHaveBeenCalledTimes(1)
       vi.advanceTimersByTime(10_000)
@@ -380,14 +380,14 @@ describe('startMawChoreography (controller)', () => {
 
   it('entering awaiting-approval hands over at the member\'s stable seat; the lock releases after every leg', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(2_000) // settle the enter walks
       const stableSeat = useOfficeStore.getState().agents['exe01~executor'].position
 
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 2))
       vi.advanceTimersByTime(1_000)
       const manager = useOfficeStore.getState().agents['mgr01~manager']
       expect(near(manager.groupTarget, stableSeat)).toBe(true) // handover walks to THAT member's desk
@@ -407,10 +407,10 @@ describe('startMawChoreography (controller)', () => {
 
   it('queued handovers are serialized: the manager visits members one at a time in order', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor'), mawMember('exe02', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor'), atwMember('exe02', 'executor')]))
       vi.advanceTimersByTime(2_000)
       const seat1 = useOfficeStore.getState().agents['exe01~executor'].position
       const seat2 = useOfficeStore.getState().agents['exe02~executor'].position
@@ -437,10 +437,10 @@ describe('startMawChoreography (controller)', () => {
         }
       })
 
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager'),
-        mawMember('exe01', 'executor', 'awaiting-approval'),
-        mawMember('exe02', 'executor', 'awaiting-approval'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager'),
+        atwMember('exe01', 'executor', 'awaiting-approval'),
+        atwMember('exe02', 'executor', 'awaiting-approval'),
       ], 2))
       vi.advanceTimersByTime(60_000)
       unsubscribe()
@@ -462,25 +462,25 @@ describe('startMawChoreography (controller)', () => {
 
   it('a second deliverer returns to the seat immediately while the manager is busy on the first handover', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor'), mawMember('exe02', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor'), atwMember('exe02', 'executor')]))
       vi.advanceTimersByTime(2_000)
       const seat1 = useOfficeStore.getState().agents['exe01~executor'].position
 
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager'),
-        mawMember('exe01', 'executor', 'awaiting-approval'),
-        mawMember('exe02', 'executor'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager'),
+        atwMember('exe01', 'executor', 'awaiting-approval'),
+        atwMember('exe02', 'executor'),
       ], 2))
       vi.advanceTimersByTime(600) // the manager is now on the FIRST handover leg
       expect(near(useOfficeStore.getState().agents['mgr01~manager'].groupTarget, seat1)).toBe(true)
 
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager'),
-        mawMember('exe01', 'executor', 'awaiting-approval'),
-        mawMember('exe02', 'executor', 'awaiting-approval'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager'),
+        atwMember('exe01', 'executor', 'awaiting-approval'),
+        atwMember('exe02', 'executor', 'awaiting-approval'),
       ], 3))
       vi.advanceTimersByTime(50)
       // exe02's return walk starts WITHOUT waiting behind the manager's queue
@@ -502,10 +502,10 @@ describe('startMawChoreography (controller)', () => {
 
   it('a manager whose first status is awaiting-approval still releases the walk lock at the gate', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager', 'awaiting-approval')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager', 'awaiting-approval')]))
       vi.advanceTimersByTime(30_000)
       const m = useOfficeStore.getState().agents['mgr01~manager']
       expect(m.inGroupEvent).toBe(false) // the lock is NOT held forever
@@ -518,20 +518,20 @@ describe('startMawChoreography (controller)', () => {
 
   it('a stale transition invalidates every pending delayed callback', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // identity shuffle — slots follow member order
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'idle'), mawMember('rev01', 'reviewer', 'idle')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'idle'), atwMember('rev01', 'reviewer', 'idle')]))
       vi.advanceTimersByTime(100)
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working'), mawMember('rev01', 'reviewer', 'working')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working'), atwMember('rev01', 'reviewer', 'working')], 2))
       vi.advanceTimersByTime(100) // CR-14 R13: exe01 (slot 0) is mid-flight; rev01 (slot 600ms) is still pending
       expect(store.getState().agents['exe01~executor'].inGroupEvent).toBe(true)
       const frozenExe = store.getState().agents['exe01~executor']
       const frozenRev = store.getState().agents['rev01~reviewer']
       expect(frozenRev.inGroupEvent).toBe(false)
 
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'stale' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'stale' } })
       vi.advanceTimersByTime(5_000)
       // the generation boundary stops the mid-flight walk where it stands and
       // swallows the pending slot — both figures hold their positions
@@ -544,7 +544,7 @@ describe('startMawChoreography (controller)', () => {
 
       // recovery: both enters RE-dispatch (mid-flight rolls the recorded phase
       // back; the swallowed slot re-draws) — nobody stays stranded
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'ok' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'ok' } })
       vi.advanceTimersByTime(100) // mid-flight: exe01's re-dispatched walk owns the lock again
       expect(store.getState().agents['exe01~executor'].inGroupEvent).toBe(true)
       vi.advanceTimersByTime(600) // rev01's re-dispatched walk follows (its shuffled slot)
@@ -564,15 +564,15 @@ describe('startMawChoreography (controller)', () => {
 
   it('a terminal snapshot invalidates pending delayed callbacks too', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'idle'), mawMember('rev01', 'reviewer', 'idle')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'idle'), atwMember('rev01', 'reviewer', 'idle')]))
       vi.advanceTimersByTime(100)
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working'), mawMember('rev01', 'reviewer', 'working')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working'), atwMember('rev01', 'reviewer', 'working')], 2))
       vi.advanceTimersByTime(100)
       const frozen = store.getState().agents['rev01~reviewer']
 
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: { status: 'completed' } } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: { status: 'completed' } } })
       vi.advanceTimersByTime(5_000)
       const after = store.getState().agents['rev01~reviewer']
       expect(after.inGroupEvent).toBe(false)
@@ -584,24 +584,24 @@ describe('startMawChoreography (controller)', () => {
 
   it('launch slots reset per migration batch in shuffled-draw order (CR-14 R13)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
       const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // identity shuffle — slots follow member order
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'idle'),
-        mawMember('m2x', 'reviewer', 'idle'),
-        mawMember('m3x', 'decision-maker', 'idle'),
-        mawMember('m4x', 'reviewer', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'idle'),
+        atwMember('m2x', 'reviewer', 'idle'),
+        atwMember('m3x', 'decision-maker', 'idle'),
+        atwMember('m4x', 'reviewer', 'idle'),
       ]))
       vi.advanceTimersByTime(100)
       // batch 1: slots follow the identity-shuffled deck — m1x launches at 0ms,
       // m2x at STAGGER_MS
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'working'),
-        mawMember('m2x', 'reviewer', 'working'),
-        mawMember('m3x', 'decision-maker', 'idle'),
-        mawMember('m4x', 'reviewer', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'working'),
+        atwMember('m2x', 'reviewer', 'working'),
+        atwMember('m3x', 'decision-maker', 'idle'),
+        atwMember('m4x', 'reviewer', 'idle'),
       ], 2))
       vi.advanceTimersByTime(100)
       expect(store.getState().agents['m1x~executor'].inGroupEvent).toBe(true)
@@ -611,11 +611,11 @@ describe('startMawChoreography (controller)', () => {
 
       // batch 2: the deck RESETS — m3x owes nothing from batch 1 and launches
       // at once, m4x follows one slot later.
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'working'),
-        mawMember('m2x', 'reviewer', 'working'),
-        mawMember('m3x', 'decision-maker', 'working'),
-        mawMember('m4x', 'reviewer', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'working'),
+        atwMember('m2x', 'reviewer', 'working'),
+        atwMember('m3x', 'decision-maker', 'working'),
+        atwMember('m4x', 'reviewer', 'working'),
       ], 3))
       vi.advanceTimersByTime(50)
       expect(store.getState().agents['m3x~decision-maker'].inGroupEvent).toBe(true) // slot 0 of the fresh deck
@@ -629,7 +629,7 @@ describe('startMawChoreography (controller)', () => {
       for (const id of ['m1x~executor', 'm2x~reviewer', 'm3x~decision-maker', 'm4x~reviewer']) {
         const a = store.getState().agents[id]
         expect(a.inGroupEvent).toBe(false) // walked in AND released
-        expect(behaviorFor({ role: a.maw?.role, status: a.status })).not.toBe('idle')
+        expect(behaviorFor({ role: a.atw?.role, status: a.status })).not.toBe('idle')
       }
     } finally {
       cleanup()
@@ -638,19 +638,19 @@ describe('startMawChoreography (controller)', () => {
 
   it('a cancellation snapshot reaps an in-flight walk: the lock drops and the animation is status-honest', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'idle')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'idle')]))
       vi.advanceTimersByTime(100)
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')], 2))
       vi.advanceTimersByTime(100)
       expect(store.getState().agents['exe01~executor'].inGroupEvent).toBe(true) // enter walk in flight
 
       // cancellation: terminal + blocked in the SAME task phase — no new walk is
       // scheduled, so the old generation's walk must be reaped right here
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'blocked')], 3))
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: { status: 'cancelled' } } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'blocked')], 3))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: { status: 'cancelled' } } })
       vi.advanceTimersByTime(25_000)
       const a = store.getState().agents['exe01~executor']
       expect(a.inGroupEvent).toBe(false) // the walk lock did NOT outlive the cancellation
@@ -668,28 +668,28 @@ describe('startMawChoreography (controller)', () => {
     // delete), so the stale reap could not roll that walk back and recovery
     // stranded the member at the work seat (review P2 regression).
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'working'),
-        mawMember('m2x', 'executor', 'working'),
-        mawMember('m3x', 'executor', 'working'),
-        mawMember('rev01', 'reviewer', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'working'),
+        atwMember('m2x', 'executor', 'working'),
+        atwMember('m3x', 'executor', 'working'),
+        atwMember('rev01', 'reviewer', 'working'),
       ]))
       vi.advanceTimersByTime(2_000) // rev01's old enter is pending at +4500ms
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'working'),
-        mawMember('m2x', 'executor', 'idle'),
-        mawMember('m3x', 'executor', 'idle'),
-        mawMember('rev01', 'reviewer', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'working'),
+        atwMember('m2x', 'executor', 'idle'),
+        atwMember('m3x', 'executor', 'idle'),
+        atwMember('rev01', 'reviewer', 'idle'),
       ], 2)) // newer pending walk (back to rest) at +3000ms — created BEFORE the old fires
       vi.advanceTimersByTime(2_700) // t≈4700: the OLD callback (4500ms) fired ACROSS the newer record (callback at 5000ms)
       expect(store.getState().agents['rev01~reviewer'].inGroupEvent).toBe(false)
 
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'stale' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'stale' } })
       vi.advanceTimersByTime(100) // stale cancels the pending rest walk
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'ok' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'ok' } })
       vi.advanceTimersByTime(30_000)
 
       const settled = store.getState().agents['rev01~reviewer']
@@ -707,12 +707,12 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-8 free-roam: after completion the team wanders the rest areas without waiting 90s', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // CR-8 bypasses the 10% gate
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'done')]))
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: { status: 'completed' } } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'done')]))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: { status: 'completed' } } })
       vi.advanceTimersByTime(6_000) // first free-roam tick (5s interval) — no 90s wait
       const walking = store.getState().agents['exe01~executor']
       expect(walking.inGroupEvent).toBe(true) // stretching already
@@ -737,17 +737,17 @@ describe('startMawChoreography (controller)', () => {
     const store = useOfficeStore
     const previousIntegration = store.getState().integration
     store.setState({ integration: 'dashboard' })
-    const cleanup = startMawChoreography(store, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(store, { resumeCurrent: true })
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99)
     try {
       const roles = ['manager', 'decision-maker', 'executor', 'reviewer']
-      const members = roles.map((role, index) => mawMember(`complete-${index}`, role))
-      store.getState().applyMawSnapshot({ ...envelope(members), dashboard_hydration: 1 })
+      const members = roles.map((role, index) => atwMember(`complete-${index}`, role))
+      store.getState().applyAtwSnapshot({ ...envelope(members), dashboard_hydration: 1 })
 
       const completed = envelope(members.map((member) => ({ ...member, status: 'done' })), 2)
       completed.snapshot.terminal = 'completed'
-      store.getState().applyMawSnapshot({ ...completed, dashboard_hydration: 1 })
+      store.getState().applyAtwSnapshot({ ...completed, dashboard_hydration: 1 })
       vi.advanceTimersByTime(2_500) // settle all staggered returns before the first 5s roam tick
 
       for (const agent of Object.values(store.getState().agents)) {
@@ -765,16 +765,16 @@ describe('startMawChoreography (controller)', () => {
 
   it('opening launches in shuffled slots, manager included (CR-14 R13)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // identity shuffle — slots follow member order
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager', 'idle'),
-        mawMember('dm01', 'decision-maker', 'idle'),
-        mawMember('exe01', 'executor', 'idle'),
-        mawMember('exe02', 'executor', 'idle'),
-        mawMember('rev01', 'reviewer', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager', 'idle'),
+        atwMember('dm01', 'decision-maker', 'idle'),
+        atwMember('exe01', 'executor', 'idle'),
+        atwMember('exe02', 'executor', 'idle'),
+        atwMember('rev01', 'reviewer', 'idle'),
       ]))
       vi.advanceTimersByTime(3_500) // every opening rest walk settles BEFORE the workday starts
       const order = []
@@ -788,12 +788,12 @@ describe('startMawChoreography (controller)', () => {
         }
       })
 
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager', 'working'),
-        mawMember('dm01', 'decision-maker', 'working'),
-        mawMember('exe01', 'executor', 'working'),
-        mawMember('exe02', 'executor', 'working'),
-        mawMember('rev01', 'reviewer', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager', 'working'),
+        atwMember('dm01', 'decision-maker', 'working'),
+        atwMember('exe01', 'executor', 'working'),
+        atwMember('exe02', 'executor', 'working'),
+        atwMember('rev01', 'reviewer', 'working'),
       ], 2))
       // CR-14 R13: shuffled launch slots (identity under the spy) — the manager
       // is IN the random sequence (first as often as last), and the door claims
@@ -818,23 +818,23 @@ describe('startMawChoreography (controller)', () => {
   it('CR-15: cached work-seat bindings seed the opening allocation (reloads keep desks)', () => {
     const store = useOfficeStore
     const bound = []
-    const cleanup = startMawChoreography(store, { workSeatCache: new Map([
+    const cleanup = startAtwChoreography(store, { workSeatCache: new Map([
       ['dm01', { x: 260, y: 264 }], ['exe01', { x: 460, y: 364 }],
     ]), onWorkSeatBound: (key, seat) => bound.push([key, seat]) })
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager', 'working'),
-        mawMember('dm01', 'decision-maker', 'working'),
-        mawMember('exe01', 'executor', 'working'),
-        mawMember('exe02', 'executor', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager', 'working'),
+        atwMember('dm01', 'decision-maker', 'working'),
+        atwMember('exe01', 'executor', 'working'),
+        atwMember('exe02', 'executor', 'working'),
       ]))
       vi.advanceTimersByTime(100)
-      expect(store.getState().agents['dm01~decision-maker'].maw.workSeat).toEqual({ x: 260, y: 264 })
-      expect(store.getState().agents['exe01~executor'].maw.workSeat).toEqual({ x: 460, y: 364 })
-      expect(store.getState().agents['mgr01~manager'].maw.workSeat).toEqual(MANAGER_GATE) // CR-2
+      expect(store.getState().agents['dm01~decision-maker'].atw.workSeat).toEqual({ x: 260, y: 264 })
+      expect(store.getState().agents['exe01~executor'].atw.workSeat).toEqual({ x: 460, y: 364 })
+      expect(store.getState().agents['mgr01~manager'].atw.workSeat).toEqual(MANAGER_GATE) // CR-2
       // uncached same-role member fills a free cluster seat, never a cached one
-      const exe02Seat = store.getState().agents['exe02~executor'].maw.workSeat
+      const exe02Seat = store.getState().agents['exe02~executor'].atw.workSeat
       expect(JSON.stringify(exe02Seat)).not.toBe(JSON.stringify({ x: 460, y: 364 }))
       const signatures = bound.map(([, seat]) => `${seat.x},${seat.y}`)
       expect(new Set(signatures).size).toBe(signatures.length) // no collisions
@@ -844,43 +844,43 @@ describe('startMawChoreography (controller)', () => {
 
   it('a pruned member re-entering binds a NEW seat — the old delayed callback cannot drag it back', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // identity shuffle — deterministic slots
     try {
       // four executors: drag01 binds an extra-pool seat far from its later
       // re-entry binding
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('seed0', 'reviewer', 'working'),
-        mawMember('e0x', 'executor', 'working'),
-        mawMember('e1x', 'executor', 'working'),
-        mawMember('e2x', 'executor', 'working'),
-        mawMember('drag01', 'executor', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('seed0', 'reviewer', 'working'),
+        atwMember('e0x', 'executor', 'working'),
+        atwMember('e1x', 'executor', 'working'),
+        atwMember('e2x', 'executor', 'working'),
+        atwMember('drag01', 'executor', 'working'),
       ]))
       vi.advanceTimersByTime(100)
       // member deleted — its pending enter timer survives but its binding is pruned
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('seed0', 'reviewer', 'working'),
-        mawMember('e0x', 'executor', 'working'),
-        mawMember('e1x', 'executor', 'working'),
-        mawMember('e2x', 'executor', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('seed0', 'reviewer', 'working'),
+        atwMember('e0x', 'executor', 'working'),
+        atwMember('e1x', 'executor', 'working'),
+        atwMember('e2x', 'executor', 'working'),
       ], 2))
       // re-entered at a position whose binding differs (count order shifted)
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('seed0', 'reviewer', 'working'),
-        mawMember('drag01', 'executor', 'working'),
-        mawMember('e0x', 'executor', 'working'),
-        mawMember('e1x', 'executor', 'working'),
-        mawMember('e2x', 'executor', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('seed0', 'reviewer', 'working'),
+        atwMember('drag01', 'executor', 'working'),
+        atwMember('e0x', 'executor', 'working'),
+        atwMember('e1x', 'executor', 'working'),
+        atwMember('e2x', 'executor', 'working'),
       ], 3))
       vi.advanceTimersByTime(700) // the re-entry walk launches (its shuffled slot)
-      const bound = store.getState().agents['drag01~executor'].maw.workSeat
+      const bound = store.getState().agents['drag01~executor'].atw.workSeat
       expect(bound).not.toBeNull() // the re-entry binds a NEW stable seat
 
       vi.advanceTimersByTime(2_500) // the re-entry completes AND the old pre-prune callback fires
       const after = store.getState().agents['drag01~executor']
       // NOT dragged to the pruned binding — settled at / still walking to the re-entry binding
-      expect(Math.hypot(after.position.x - after.maw.workSeat.x, after.position.y - after.maw.workSeat.y)).toBeLessThan(60)
+      expect(Math.hypot(after.position.x - after.atw.workSeat.x, after.position.y - after.atw.workSeat.y)).toBeLessThan(60)
     } finally {
       randomSpy.mockRestore()
       cleanup()
@@ -889,18 +889,18 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-11 standby: a crowded workflow start relocates idle members to their work seats (never the entrance)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     try {
       // no walker — the walk targets are published but never physically reached
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('mgr01', 'manager', 'idle'),
-        mawMember('dm01', 'decision-maker', 'idle'),
-        mawMember('e0x', 'executor', 'idle'),
-        mawMember('e1x', 'executor', 'idle'),
-        mawMember('e2x', 'executor', 'idle'),
-        mawMember('e3x', 'executor', 'idle'),
-        mawMember('e4x', 'executor', 'idle'),
-        mawMember('rev01', 'reviewer', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('mgr01', 'manager', 'idle'),
+        atwMember('dm01', 'decision-maker', 'idle'),
+        atwMember('e0x', 'executor', 'idle'),
+        atwMember('e1x', 'executor', 'idle'),
+        atwMember('e2x', 'executor', 'idle'),
+        atwMember('e3x', 'executor', 'idle'),
+        atwMember('e4x', 'executor', 'idle'),
+        atwMember('rev01', 'reviewer', 'idle'),
       ]))
       vi.advanceTimersByTime(6_000) // all standby walks published
       const main = ZONE_FLOOR_RECTS.mainOffice
@@ -923,7 +923,7 @@ describe('startMawChoreography (controller)', () => {
 
   it('a handover takeover cancels the manager pending launch — the queue cannot wedge (review P1)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
       // snapshot2 makes FOUR members transition, so the manager's pending enter
@@ -931,11 +931,11 @@ describe('startMawChoreography (controller)', () => {
       // manager over (~800ms). This is exactly the wedge race: pre-fix, the
       // late enter re-walked the manager to the gate and superseded the chat
       // walk's token, killing the handover chain without finish().
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'idle'),
-        mawMember('m2x', 'executor', 'idle'),
-        mawMember('e9x', 'executor', 'idle'),
-        mawMember('mgr01', 'manager', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'idle'),
+        atwMember('m2x', 'executor', 'idle'),
+        atwMember('e9x', 'executor', 'idle'),
+        atwMember('mgr01', 'manager', 'idle'),
       ]))
       vi.advanceTimersByTime(3_500) // every opening rest walk settles
       const order = []
@@ -957,18 +957,18 @@ describe('startMawChoreography (controller)', () => {
         }
       })
 
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'awaiting-approval'),
-        mawMember('m2x', 'executor', 'working'),
-        mawMember('e9x', 'executor', 'working'),
-        mawMember('mgr01', 'manager', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'awaiting-approval'),
+        atwMember('m2x', 'executor', 'working'),
+        atwMember('e9x', 'executor', 'working'),
+        atwMember('mgr01', 'manager', 'working'),
       ], 2))
       vi.advanceTimersByTime(950) // handover #1 in flight; mgr pending enter fires at t≈2400
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('m1x', 'executor', 'awaiting-approval'),
-        mawMember('m2x', 'executor', 'awaiting-approval'),
-        mawMember('e9x', 'executor', 'working'),
-        mawMember('mgr01', 'manager', 'working'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('m1x', 'executor', 'awaiting-approval'),
+        atwMember('m2x', 'executor', 'awaiting-approval'),
+        atwMember('e9x', 'executor', 'working'),
+        atwMember('mgr01', 'manager', 'working'),
       ], 3))
       vi.advanceTimersByTime(15_000) // old callback fires at ~2400; BOTH handovers must complete
 
@@ -989,12 +989,12 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-8 free-roam targets in lounge/research are NOT folded back to the meeting room (review P2)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.6) // wander rect index 1 = lounge
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'done')]))
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: { status: 'completed' } } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'done')]))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: { status: 'completed' } } })
       vi.advanceTimersByTime(5_200) // first free-roam tick
       const walking = store.getState().agents['exe01~executor']
       expect(walking.inGroupEvent).toBe(true)
@@ -1011,9 +1011,9 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-3 audit: a displaced WORKING member is walked back to its desk', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')]))
       // no walker: the enter walk can never complete — it times out, re-issues
       // (keeping its 'member' bound — review P2-2) and finally bails, leaving
       // the figure stranded mid-route in the task phase
@@ -1032,11 +1032,11 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-3 audit: the CR-6 wander dwell is exempt (no corrective walk mid-break)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // pick last rect, late dwell
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')]))
       vi.advanceTimersByTime(94_999)
       randomSpy.mockReturnValueOnce(0.01) // allow a break, retaining the research target and long dwell
       vi.advanceTimersByTime(1)
@@ -1061,17 +1061,17 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-9: timeout re-issues keep the meeting-room bound (20 idle members, no terminal)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     try {
       const members = [
-        mawMember('mgr01', 'manager', 'idle'),
-        mawMember('dm01', 'decision-maker', 'idle'),
-        ...Array.from({ length: 16 }, (_, i) => mawMember(`e${String(i).padStart(2, '0')}`, 'executor', 'idle')),
-        mawMember('rev01', 'reviewer', 'idle'),
+        atwMember('mgr01', 'manager', 'idle'),
+        atwMember('dm01', 'decision-maker', 'idle'),
+        ...Array.from({ length: 16 }, (_, i) => atwMember(`e${String(i).padStart(2, '0')}`, 'executor', 'idle')),
+        atwMember('rev01', 'reviewer', 'idle'),
       ]
       // calm office (no workflow): standby off — idle members rest in the
       // meeting room and the timeout re-issue must KEEP that meeting bound
-      store.getState().applyMawSnapshot(envelope(members, 1, null))
+      store.getState().applyAtwSnapshot(envelope(members, 1, null))
       // no walker: every rest walk times out and re-issues — the re-issued
       // target must KEEP its meeting bound (review P2: it degraded to the
       // main-office band and landed in the wall gap)
@@ -1100,13 +1100,13 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-3 audit: the manager parked at a member desk is walked back to the gate', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(2_000)
       // handover: manager walks to exe01's desk and dwells there
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 2))
       vi.advanceTimersByTime(4_000)
       const parked = store.getState().agents['mgr01~manager']
       const memberDesk = store.getState().agents['exe01~executor'].position
@@ -1114,7 +1114,7 @@ describe('startMawChoreography (controller)', () => {
       // deliverer resolves MID-DWELL (done) — the moot path releases the manager
       // at the member's desk WITHOUT a walk-back; the working manager must NOT
       // stay parked there (review P2: lastTarget == temp destination)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'done')], 3))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'done')], 3))
       vi.advanceTimersByTime(20_000)
       const mgr = store.getState().agents['mgr01~manager']
       // walked back toward the GATE (its own seat), not parked at the member desk
@@ -1127,11 +1127,11 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-3 audit: an executor stranded in a rest area after going blocked is walked back to its desk', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99) // wander into the last rest rect (research)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')]))
       vi.advanceTimersByTime(94_999)
       randomSpy.mockReturnValueOnce(0.01) // allow a break, retaining the research target
       vi.advanceTimersByTime(1)
@@ -1142,7 +1142,7 @@ describe('startMawChoreography (controller)', () => {
       expect(inResearch).toBe(true)
       // goes BLOCKED mid-break: the rework order pulls it back to its DESK,
       // not left standing in research (review P2: lastTarget == wander point)
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'blocked')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'blocked')], 2))
       vi.advanceTimersByTime(30_000)
       const back = store.getState().agents['exe01~executor']
       const desk = workSeatFor('executor', 0)
@@ -1156,12 +1156,12 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-11 standby: with a workflow active, idle members relocate to their work seats', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('rev01', 'reviewer', 'idle'),
-        mawMember('exe01', 'executor', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('rev01', 'reviewer', 'idle'),
+        atwMember('exe01', 'executor', 'idle'),
       ]))
       vi.advanceTimersByTime(3_500) // the workflow is active from the first
       // snapshot — idle members stand by AT THEIR WORK SEATS (CR-11); the
@@ -1177,12 +1177,12 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-11: when the workflow ends, standby members return to the meeting room', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot((() => {
-        const e = envelope([mawMember('rev01', 'reviewer', 'idle')], 1)
-        e.snapshot.workflow = 'MAW 执行与审核流程 · team'
+      store.getState().applyAtwSnapshot((() => {
+        const e = envelope([atwMember('rev01', 'reviewer', 'idle')], 1)
+        e.snapshot.workflow = 'ATW 执行与审核流程 · team'
         return e
       })())
       vi.advanceTimersByTime(3_000)
@@ -1190,8 +1190,8 @@ describe('startMawChoreography (controller)', () => {
       let rev = store.getState().agents['rev01~reviewer']
       expect(Math.hypot(rev.position.x - qaSeat.x, rev.position.y - qaSeat.y)).toBeLessThan(60) // standing by
       // workflow ends → back to the meeting-room rest seat
-      const ended = envelope([mawMember('rev01', 'reviewer', 'idle')], 2, null)
-      store.getState().applyMawSnapshot(ended)
+      const ended = envelope([atwMember('rev01', 'reviewer', 'idle')], 2, null)
+      store.getState().applyAtwSnapshot(ended)
       vi.advanceTimersByTime(3_000)
       rev = store.getState().agents['rev01~reviewer']
       const meeting = ZONE_FLOOR_RECTS.meetingRoom
@@ -1206,22 +1206,22 @@ describe('startMawChoreography (controller)', () => {
 
   it('CR-11: a stale interruption cannot lose a staggered standby launch (review P1/P2)', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([
-        mawMember('rev01', 'reviewer', 'idle'),
-        mawMember('exe01', 'executor', 'idle'),
+      store.getState().applyAtwSnapshot(envelope([
+        atwMember('rev01', 'reviewer', 'idle'),
+        atwMember('exe01', 'executor', 'idle'),
       ]))
       // flip: rev01 launches at readyAt 0, exe01 at +600ms
       vi.advanceTimersByTime(100)
       // stale BEFORE exe01's stagger slot — the queued launch must survive
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'stale' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'stale' } })
       vi.advanceTimersByTime(1_500) // past exe01's slot, still stale — holds
       const held = store.getState().agents['exe01~executor']
       expect(held.inGroupEvent).toBe(false)
       // recovery: the pass completes the queued launch
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'ok' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'ok' } })
       vi.advanceTimersByTime(5_000)
       const standby = store.getState().agents['exe01~executor']
       const ownSeat = workSeatFor('executor', 0) // exe01's own cluster seat
@@ -1234,13 +1234,13 @@ describe('startMawChoreography (controller)', () => {
 
   it('a member who finishes walks to their stable rest seat and the rest animation is honest', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'working')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'working')]))
       vi.advanceTimersByTime(2_000)
 
-      store.getState().applyMawSnapshot(envelope([mawMember('exe01', 'executor', 'done')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('exe01', 'executor', 'done')], 2))
       vi.advanceTimersByTime(20_000)
       const resting = useOfficeStore.getState().agents['exe01~executor']
       expect(resting.inGroupEvent).toBe(false) // the rest walk released the lock
@@ -1253,18 +1253,18 @@ describe('startMawChoreography (controller)', () => {
 
   it('a stale interruption leaves nothing behind: locks released, queue reset, handover resumes on recovery', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(2_000)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 2))
       vi.advanceTimersByTime(1_000)
       expect(useOfficeStore.getState().agents['mgr01~manager'].inGroupEvent).toBe(true) // mid-handover
 
       // stale hits MID-handover: the interrupted generation must not leave the
       // manager chat/locked/busy
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'stale' } })
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'stale' } })
       vi.advanceTimersByTime(100)
       const mgr = useOfficeStore.getState().agents['mgr01~manager']
       expect(mgr.inGroupEvent).toBe(false) // walk lock released
@@ -1272,10 +1272,10 @@ describe('startMawChoreography (controller)', () => {
       expect(mgr.behavior).toBe('idle') // honest rest, no chat animation residue
 
       // recovery: a fresh delivery re-dispatches (busy flag was reset, latch cleared)
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, quality: 'ok' } })
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'working')], 3))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, quality: 'ok' } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'working')], 3))
       vi.advanceTimersByTime(100)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 4))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 4))
       vi.advanceTimersByTime(30_000)
       const done = useOfficeStore.getState().agents['mgr01~manager']
       expect(done.inGroupEvent).toBe(false) // the recovered handover completed
@@ -1290,19 +1290,19 @@ describe('startMawChoreography (controller)', () => {
 
   it('the manager walking away mid-dwell cannot have the new journey clobbered by the old dwell callback', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(2_000)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 2))
       vi.advanceTimersByTime(4_000) // arrival + INTO the 3s dwell
       expect(useOfficeStore.getState().agents['mgr01~manager'].behavior).toBe('chat')
 
       // terminal + manager done: the manager starts its own walk home — a NEW
       // journey superseding the dwell
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: { status: 'completed' } } })
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager', 'done'), mawMember('exe01', 'executor', 'done')], 3))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: { status: 'completed' } } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager', 'done'), atwMember('exe01', 'executor', 'done')], 3))
       vi.advanceTimersByTime(30_000)
       const mgr = useOfficeStore.getState().agents['mgr01~manager']
       // CR-8: after completion the manager may be mid free-roam stretch at any
@@ -1315,10 +1315,10 @@ describe('startMawChoreography (controller)', () => {
       expect(['normal', 'happy']).toContain(mgr.expression)
 
       // and the queue did not wedge: a later cycle still dispatches handovers
-      useOfficeStore.setState({ mawMeta: { ...useOfficeStore.getState().mawMeta, terminal: null } })
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'working')], 4))
+      useOfficeStore.setState({ atwMeta: { ...useOfficeStore.getState().atwMeta, terminal: null } })
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'working')], 4))
       vi.advanceTimersByTime(2_000)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 5))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 5))
       vi.advanceTimersByTime(30_000)
       expect(useOfficeStore.getState().agents['mgr01~manager'].inGroupEvent).toBe(false)
       expect(useOfficeStore.getState().agents['mgr01~manager'].behavior).toBe('gantt-chart')
@@ -1329,12 +1329,12 @@ describe('startMawChoreography (controller)', () => {
 
   it('the final walk timeout releases the queue instead of wedging managerBusy', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     // NO walker: the manager's handover walk can never physically complete
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor')]))
       vi.advanceTimersByTime(2_000)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 2))
       vi.advanceTimersByTime(90_000) // timeout + 3 re-issues, all fruitless
       const bailed = useOfficeStore.getState().agents['mgr01~manager']
       // the bail released the lock; the CR-3 audit then re-walks the WORKING
@@ -1343,9 +1343,9 @@ describe('startMawChoreography (controller)', () => {
 
       // the queue must NOT be wedged: a later delivery still dispatches the manager
       installWalker(store) // now walks complete
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'working')], 3))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'working')], 3))
       vi.advanceTimersByTime(100)
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval')], 4))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval')], 4))
       vi.advanceTimersByTime(30_000)
       const done = useOfficeStore.getState().agents['mgr01~manager']
       expect(done.inGroupEvent).toBe(false) // the recovered handover ran to completion
@@ -1358,17 +1358,17 @@ describe('startMawChoreography (controller)', () => {
   it('AVO-202 keeps a paused idle opening on its original route and resumes physical arrival', () => {
     const store = useOfficeStore
     store.setState({ integration: 'dashboard', isPaused: false })
-    const cleanup = startMawChoreography(store, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(store, { resumeCurrent: true })
     try {
-      const first = envelope([mawMember('opening-idle', 'executor', 'idle')])
-      store.getState().applyMawSnapshot({ ...first, dashboard_opening: 1,
+      const first = envelope([atwMember('opening-idle', 'executor', 'idle')])
+      store.getState().applyAtwSnapshot({ ...first, dashboard_opening: 1,
         snapshot: { ...first.snapshot, execution_state: 'not-started' } })
       vi.advanceTimersByTime(0)
       const id = 'opening-idle~executor'
       const entered = store.getState().agents[id]
       const route = entered.groupTarget
       expect(entered.inGroupEvent).toBe(true)
-      expect(route).toEqual(entered.maw.workSeat)
+      expect(route).toEqual(entered.atw.workSeat)
       vi.advanceTimersByTime(10_000)
       store.setState({ isPaused: true })
       vi.advanceTimersByTime(85_000)
@@ -1393,10 +1393,10 @@ describe('startMawChoreography (controller)', () => {
   it('AVO-202 charges arrival retries only for active movement time', () => {
     const store = useOfficeStore
     store.setState({ integration: 'dashboard', isPaused: false })
-    const cleanup = startMawChoreography(store, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(store, { resumeCurrent: true })
     try {
-      const first = envelope([mawMember('opening-budget', 'executor', 'idle')])
-      store.getState().applyMawSnapshot({ ...first, dashboard_opening: 1,
+      const first = envelope([atwMember('opening-budget', 'executor', 'idle')])
+      store.getState().applyAtwSnapshot({ ...first, dashboard_opening: 1,
         snapshot: { ...first.snapshot, execution_state: 'not-started' } })
       vi.advanceTimersByTime(0)
       const id = 'opening-budget~executor'
@@ -1417,11 +1417,11 @@ describe('startMawChoreography (controller)', () => {
   it('AVO-202 freezes every in-flight entry walk during pause and resumes its original route', () => {
     const store = useOfficeStore
     store.setState({ integration: 'dashboard', isPaused: false })
-    const cleanup = startMawChoreography(store, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(store, { resumeCurrent: true })
     try {
-      const members = Array.from({ length: 9 }, (_, i) => mawMember(`opening-${i}`, 'executor', 'idle'))
+      const members = Array.from({ length: 9 }, (_, i) => atwMember(`opening-${i}`, 'executor', 'idle'))
       const first = envelope(members)
-      store.getState().applyMawSnapshot({ ...first, dashboard_opening: 1,
+      store.getState().applyAtwSnapshot({ ...first, dashboard_opening: 1,
         snapshot: { ...first.snapshot, execution_state: 'not-started' } })
       vi.advanceTimersByTime(0)
       const entering = () => Object.values(store.getState().agents).filter((agent) => agent.inGroupEvent)
@@ -1448,10 +1448,10 @@ describe('startMawChoreography (controller)', () => {
 
   it('the settle check follows the PUBLISHED walk target when avoidOverlap moves it', () => {
     const store = useOfficeStore
-    const cleanup = startMawChoreography(store)
+    const cleanup = startAtwChoreography(store)
     installWalker(store)
     try {
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor'), mawMember('exe02', 'executor')]))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor'), atwMember('exe02', 'executor')]))
       vi.advanceTimersByTime(2_000)
       const seat1 = useOfficeStore.getState().agents['exe01~executor'].position
       // exe02 parks right next to exe01's seat: the deliverer's walk target gets
@@ -1459,7 +1459,7 @@ describe('startMawChoreography (controller)', () => {
       // would never see the member settled and drop the handover after 20s.
       useOfficeStore.setState({ agents: { ...useOfficeStore.getState().agents, 'exe02~executor': { ...useOfficeStore.getState().agents['exe02~executor'], position: { x: seat1.x + 34, y: seat1.y } } } })
 
-      store.getState().applyMawSnapshot(envelope([mawMember('mgr01', 'manager'), mawMember('exe01', 'executor', 'awaiting-approval'), mawMember('exe02', 'executor')], 2))
+      store.getState().applyAtwSnapshot(envelope([atwMember('mgr01', 'manager'), atwMember('exe01', 'executor', 'awaiting-approval'), atwMember('exe02', 'executor')], 2))
       vi.advanceTimersByTime(25_000) // member walk + settle + manager visit + dwell + return
       const mgr = useOfficeStore.getState().agents['mgr01~manager']
       expect(mgr.inGroupEvent).toBe(false) // the handover was NOT dropped — it completed

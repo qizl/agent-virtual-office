@@ -36,14 +36,14 @@ export const BUBBLE_VISIBLE_CAP = 3
 // How often the tie-break rotation advances (ms). 2.5s reads as a calm hand-off, not a flicker.
 export const BUBBLE_ROTATE_MS = 2500
 
-const MAW_DUTY_PRIORITY = { blocked: 0, entered: 1, submitted: 2, assigned: 3, consumed: 4 }
-const MAW_BUBBLE_PRIORITY = { blocked: 0, submitted: 1, entered: 2, assigned: 3, consumed: 4 }
+const ATW_DUTY_PRIORITY = { blocked: 0, entered: 1, submitted: 2, assigned: 3, consumed: 4 }
+const ATW_BUBBLE_PRIORITY = { blocked: 0, submitted: 1, entered: 2, assigned: 3, consumed: 4 }
 
-export function mawBubbleDuty(agent) {
-  const facts = agent?.maw?.duty_facts
+export function atwBubbleDuty(agent) {
+  const facts = agent?.atw?.duty_facts
   let primary = null
   for (const item of facts?.items ?? []) {
-    if (!primary || MAW_DUTY_PRIORITY[item.phase] < MAW_DUTY_PRIORITY[primary.phase]
+    if (!primary || ATW_DUTY_PRIORITY[item.phase] < ATW_DUTY_PRIORITY[primary.phase]
       || (item.phase === primary.phase && Date.parse(item.at) > Date.parse(primary.at))) primary = item
   }
   return primary ?? (facts?.total === 0 ? facts.recent : null) ?? null
@@ -80,12 +80,12 @@ export function selectVisibleBubbles(agents, externalStatus, cap = BUBBLE_VISIBL
   for (const id of dashboard && stale ? [] : Object.keys(agents || {})) {
     const a = agents[id]
     if (!a) continue
-    const duty = dashboard ? mawBubbleDuty(a) : null
+    const duty = dashboard ? atwBubbleDuty(a) : null
     const hasFallback = historyAgents ? historyAgents[id]?.active : a?.bubble
     if (!duty && !hasFallback) continue
     const status = (ext[id] && ext[id].status) || a.status || 'idle'
     const changedAt = duty ? Date.parse(duty.at) || 0 : ext[id] && Number.isFinite(ext[id].changedAt) ? ext[id].changedAt : 0
-    const pri = duty ? MAW_BUBBLE_PRIORITY[duty.phase] : bubblePriority(status)
+    const pri = duty ? ATW_BUBBLE_PRIORITY[duty.phase] : bubblePriority(status)
     candidates.push({ id, pri, changedAt, inProgress: duty?.phase === 'entered' })
   }
   let result

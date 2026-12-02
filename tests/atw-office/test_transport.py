@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 import fixtures
-from fixtures import maw_office
+from fixtures import atw_office
 
 
 class CaptureServer:
@@ -44,27 +44,27 @@ class CaptureServer:
 
 class LoopbackBindingTest(unittest.TestCase):
     def test_literal_origin_round_trips_unchanged(self):
-        base, host = maw_office.assert_loopback("http://127.0.0.1:5173")
+        base, host = atw_office.assert_loopback("http://127.0.0.1:5173")
         self.assertEqual(base, "http://127.0.0.1:5173")
         self.assertEqual(host, "127.0.0.1")
 
     def test_hostname_origin_binds_a_validated_literal(self):
-        base, host = maw_office.assert_loopback("http://localhost:5173")
+        base, host = atw_office.assert_loopback("http://localhost:5173")
         self.assertEqual(host, "localhost")
         # The request URL carries the validated loopback literal — never the hostname.
         self.assertIn(base, ("http://127.0.0.1:5173", "http://[::1]:5173"))
 
     def test_non_loopback_origin_is_refused(self):
-        with self.assertRaises(maw_office.BridgeError) as ctx:
-            maw_office.assert_loopback("http://10.0.0.1:5173")
+        with self.assertRaises(atw_office.BridgeError) as ctx:
+            atw_office.assert_loopback("http://10.0.0.1:5173")
         self.assertEqual(ctx.exception.code, "host-not-allowed")
 
 
 class HostHeaderTest(unittest.TestCase):
     def test_header_matches_the_original_origin(self):
-        self.assertEqual(maw_office.host_header_for("localhost", 5173, "http"), "localhost:5173")
-        self.assertEqual(maw_office.host_header_for("127.0.0.1", 80, "http"), "127.0.0.1")
-        self.assertEqual(maw_office.host_header_for("::1", 5173, "http"), "[::1]:5173")
+        self.assertEqual(atw_office.host_header_for("localhost", 5173, "http"), "localhost:5173")
+        self.assertEqual(atw_office.host_header_for("127.0.0.1", 80, "http"), "127.0.0.1")
+        self.assertEqual(atw_office.host_header_for("::1", 5173, "http"), "[::1]:5173")
 
 
 class NoProxyTest(unittest.TestCase):
@@ -72,7 +72,7 @@ class NoProxyTest(unittest.TestCase):
         capture = CaptureServer()
         try:
             payload = {
-                "schema": "avo.maw-snapshot/1", "producer": "producer-test", "seq": 1,
+                "schema": "avo.atw-snapshot/1", "producer": "producer-test", "seq": 1,
                 "sampled_at": 1000, "workflow": None, "quality": "ok", "quality_detail": None,
                 "terminal": None, "members": [],
             }
@@ -82,7 +82,7 @@ class NoProxyTest(unittest.TestCase):
             os.environ["http_proxy"] = "http://127.0.0.1:9"
             os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
             try:
-                ack = maw_office.post_snapshot(
+                ack = atw_office.post_snapshot(
                     f"http://127.0.0.1:{capture.port}", payload, None, host_header=f"127.0.0.1:{capture.port}"
                 )
             finally:
@@ -92,7 +92,7 @@ class NoProxyTest(unittest.TestCase):
                     else:
                         os.environ.pop(key, None)
             self.assertTrue(ack["ok"])
-            self.assertEqual(capture.requests[0]["path"], "/api/maw/status")
+            self.assertEqual(capture.requests[0]["path"], "/api/atw/status")
             self.assertEqual(capture.requests[0]["host"], f"127.0.0.1:{capture.port}")
         finally:
             capture.stop()
@@ -140,13 +140,13 @@ class ReleaseLeaseTest(unittest.TestCase):
     def test_cleanup_delete_reaches_the_validated_target(self):
         capture = DeleteCaptureServer()
         try:
-            maw_office.release_lease(
+            atw_office.release_lease(
                 f"http://127.0.0.1:{capture.port}", "producer-xyz", "secret-token",
                 host_header=f"127.0.0.1:{capture.port}",
             )
             self.assertEqual(len(capture.requests), 1)
             req = capture.requests[0]
-            self.assertEqual(req["path"], "/api/maw/status")
+            self.assertEqual(req["path"], "/api/atw/status")
             self.assertEqual(req["token"], "secret-token")
             self.assertEqual(req["body"], {"producer": "producer-xyz"})
             self.assertEqual(req["host"], f"127.0.0.1:{capture.port}")
@@ -164,9 +164,9 @@ class ReleaseLeaseTest(unittest.TestCase):
         capture = DeleteCaptureServer()
         try:
             with mock.patch("urllib.request.build_opener", spy):
-                maw_office.release_lease(f"http://127.0.0.1:{capture.port}", "p1", None)
+                atw_office.release_lease(f"http://127.0.0.1:{capture.port}", "p1", None)
             handlers = built["handlers"]
-            self.assertTrue(any(h is maw_office.NoRedirect or isinstance(h, maw_office.NoRedirect) for h in handlers))
+            self.assertTrue(any(h is atw_office.NoRedirect or isinstance(h, atw_office.NoRedirect) for h in handlers))
             self.assertTrue(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies == {} for h in handlers))
         finally:
             capture.stop()
@@ -178,7 +178,7 @@ class ReleaseLeaseTest(unittest.TestCase):
             os.environ["http_proxy"] = f"http://127.0.0.1:{capture.port + 1}"  # dead port
             os.environ["HTTP_PROXY"] = f"http://127.0.0.1:{capture.port + 1}"
             try:
-                maw_office.release_lease(f"http://127.0.0.1:{capture.port}", "p1", "t")
+                atw_office.release_lease(f"http://127.0.0.1:{capture.port}", "p1", "t")
             finally:
                 for key in ("http_proxy", "HTTP_PROXY"):
                     if key in saved:

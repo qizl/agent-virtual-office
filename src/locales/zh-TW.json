@@ -16,10 +16,10 @@
     "executor": { "name": "執行者", "personality": "埋首實作；交付前先跑完驗收命令" },
     "reviewer": { "name": "審查者", "personality": "獨立復驗證據；只寫 pass 或 fail" }
   },
-  "maw": {
-    "empty": "等待 MAW 快照資料——執行 scripts/maw-office.py --serve 讓團隊進場。",
-    "emptyDashboard": "正在與所選 MAW 任務同步——失敗時可在此重試，或回 Dashboard 檢視任務。",
-    "stale": "MAW 快照已過期——動畫已暫停。",
+  "atw": {
+    "empty": "等待 ATW 快照資料——執行 scripts/atw-office.py --serve 讓團隊進場。",
+    "emptyDashboard": "正在與所選 ATW 任務同步——失敗時可在此重試，或回 Dashboard 檢視任務。",
+    "stale": "ATW 快照已過期——動畫已暫停。",
     "planRevision": "方案修訂進行中——成員依已觀察事實顯示，部分資訊暫無法確認。",
     "planDrifted": "方案檔案與任務快照不一致——成員依已記錄事實顯示，任務狀態保持不變。",
     "lastSample": "上次取樣",

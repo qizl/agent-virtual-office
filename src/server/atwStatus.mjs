@@ -1,28 +1,28 @@
-// mawStatus.mjs — isolated in-memory transport for MAW office snapshots (avo.maw-snapshot/1).
+// atwStatus.mjs — isolated in-memory transport for ATW office snapshots (avo.atw-snapshot/1).
 //
 // This channel is deliberately SEPARATE from the office-status contract:
 //   - it never touches STATUS_PATH, normalizePost, scanAndMerge or the file watcher;
 //   - members are dynamic `<opaque-key>~<base-role>` identities validated against the
-//     four MAW base roles only (the legacy VALID_ROLES list is not consulted);
-//   - a single producer lease serializes submitters (plan multi-agent-workflow-office-animation §4.1.2).
+//     four ATW base roles only (the legacy VALID_ROLES list is not consulted);
+//   - a single producer lease serializes submitters (plan agent-team-workflow-office-animation §4.1.2).
 // The server owns server_epoch and the monotonic _seq; client-supplied `_seq`/`_cwd`
 // fields are never trusted (they are not even part of the schema).
 
 import { createHash, timingSafeEqual } from 'node:crypto'
 
-export const MAW_BASE_ROLES = ['decision-maker', 'executor', 'manager', 'reviewer']
-const MAW_MEMBER_STATUSES = ['awaiting-approval', 'blocked', 'done', 'idle', 'planning', 'working']
-const MAW_TASK_KINDS = ['aggregate-review', 'dev', 'plan-review', 'review']
-const MAW_VERDICTS = ['fail', 'pass']
-const MAW_TERMINATE = ['confirmed', 'initialized']
-const MAW_TERMINALS = ['cancelled', 'completed', 'completed-with-findings']
-const MAW_QUALITIES = ['degraded', 'ok', 'stale']
+export const ATW_BASE_ROLES = ['decision-maker', 'executor', 'manager', 'reviewer']
+const ATW_MEMBER_STATUSES = ['awaiting-approval', 'blocked', 'done', 'idle', 'planning', 'working']
+const ATW_TASK_KINDS = ['aggregate-review', 'dev', 'plan-review', 'review']
+const ATW_VERDICTS = ['fail', 'pass']
+const ATW_TERMINATE = ['confirmed', 'initialized']
+const ATW_TERMINALS = ['cancelled', 'completed', 'completed-with-findings']
+const ATW_QUALITIES = ['degraded', 'ok', 'stale']
 
-const SCHEMA = 'avo.maw-snapshot/1'
-export const MAW_MEMBER_LIMIT = 50
-export const MAW_MAX_BODY_BYTES = 16384
-const MAW_LEASE_TTL_MS = 120_000
-const MAW_SSE_HEARTBEAT_MS = 15_000
+const SCHEMA = 'avo.atw-snapshot/1'
+export const ATW_MEMBER_LIMIT = 50
+export const ATW_MAX_BODY_BYTES = 16384
+const ATW_LEASE_TTL_MS = 120_000
+const ATW_SSE_HEARTBEAT_MS = 15_000
 const MEMBER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 const PRODUCER_RE = /^[A-Za-z0-9_-]{8,128}$/
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
@@ -34,7 +34,7 @@ const taskRef = (value) => typeof value === 'string' && value.length <= 128 && T
 function validTaskIdentity(task, role) {
   if (!exactKeys(task, ['seq', 'round', 'type', 'source_ref', 'ref_task'])
     || !isSafeInt(task.seq) || task.seq < 1 || !isSafeInt(task.round) || task.round < 1
-    || !MAW_TASK_KINDS.includes(task.type) || !taskRef(task.source_ref) || (task.ref_task !== null && !taskRef(task.ref_task))) return false
+    || !ATW_TASK_KINDS.includes(task.type) || !taskRef(task.source_ref) || (task.ref_task !== null && !taskRef(task.ref_task))) return false
   const source = task.source_ref.match(TASK_REF_RE)
   return source[1] === role && source[2] === String(task.seq).padStart(3, '0')
 }
@@ -48,7 +48,7 @@ function fnv64(value) {
   return hash.toString(16).padStart(16, '0')
 }
 
-function mawHandoffId(kind, sender, recipient, source, target) {
+function atwHandoffId(kind, sender, recipient, source, target) {
   const signature = `${kind}|${sender}|${recipient}|${source}|${target}`
   return `${fnv64(signature)}${fnv64(`handoff:${signature}`)}`
 }
@@ -64,7 +64,7 @@ function validHandoff(handoff, members) {
   const source = sender.current_task
   const target = recipient.current_task
   if (source.source_ref !== handoff.source_task || target.source_ref !== handoff.target_task || source.round !== target.round) return false
-  if (handoff.id !== mawHandoffId(handoff.kind, sender.id, recipient.id, source.source_ref, target.source_ref)) return false
+  if (handoff.id !== atwHandoffId(handoff.kind, sender.id, recipient.id, source.source_ref, target.source_ref)) return false
   return handoff.kind === 'submission'
     ? ['executor', 'decision-maker'].includes(sender.role) && recipient.role === 'reviewer'
       && source.type === 'dev' && target.type === 'review' && target.ref_task === source.source_ref
@@ -101,14 +101,14 @@ function fail(res, status, code, message) {
 }
 
 /**
- * Create the isolated MAW snapshot channel.
+ * Create the isolated ATW snapshot channel.
  * @param {object} [options]
  * @param {string|null} [options.token]  shared write token (OFFICE_API_TOKEN); null disables auth
  * @param {number}   [options.idleTimeoutMs] consumer-idle budget reported to the producer; 0 disables
  * @param {number}   [options.sseClientLimit]
  * @param {() => number} [options.now]
  */
-export function createMawStatus({
+export function createAtwStatus({
   token = null,
   idleTimeoutMs = 30 * 60 * 1000,
   sseClientLimit = 50,
@@ -142,7 +142,7 @@ export function createMawStatus({
   }
 
   function leaseActive() {
-    return producer !== null && now() - producer.touchedAt <= MAW_LEASE_TTL_MS
+    return producer !== null && now() - producer.touchedAt <= ATW_LEASE_TTL_MS
   }
 
   function ensureHeartbeat() {
@@ -156,12 +156,12 @@ export function createMawStatus({
         clearInterval(heartbeat)
         heartbeat = null
       }
-    }, MAW_SSE_HEARTBEAT_MS)
+    }, ATW_SSE_HEARTBEAT_MS)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
   }
 
   function broadcast() {
-    const payload = `event: maw\ndata: ${JSON.stringify(envelope())}\n\n`
+    const payload = `event: atw\ndata: ${JSON.stringify(envelope())}\n\n`
     for (const client of [...sseClients]) {
       try { client.write(payload) } catch { sseClients.delete(client) }
     }
@@ -192,7 +192,7 @@ export function createMawStatus({
     if (staleTimer) { clearTimeout(staleTimer); staleTimer = null }
   }
 
-  // The last accepted submission stays authoritative for MAW_LEASE_TTL_MS; after
+  // The last accepted submission stays authoritative for ATW_LEASE_TTL_MS; after
   // that the channel itself publishes quality=stale (plan: "120 秒无有效新提交则
   // 服务端发布 stale"). Derived, not destructive — a fresh POST restores quality.
   function effectiveSnapshot() {
@@ -213,15 +213,15 @@ export function createMawStatus({
     staleTimer = setTimeout(() => {
       staleTimer = null
       if (snapshot !== null && !leaseActive()) broadcast()
-    }, MAW_LEASE_TTL_MS + 50)
+    }, ATW_LEASE_TTL_MS + 50)
     if (typeof staleTimer.unref === 'function') staleTimer.unref()
   }
 
   function validateMember(raw, index) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return `members[${index}] must be an object`
     if (typeof raw.id !== 'string' || !MEMBER_ID_RE.test(raw.id)) return `members[${index}].id must match [A-Za-z0-9_-]{1,64}`
-    if (!MAW_BASE_ROLES.includes(raw.role)) return `members[${index}].role must be one of ${MAW_BASE_ROLES.join('/')}`
-    if (!MAW_MEMBER_STATUSES.includes(raw.status)) return `members[${index}].status is not a transport status`
+    if (!ATW_BASE_ROLES.includes(raw.role)) return `members[${index}].role must be one of ${ATW_BASE_ROLES.join('/')}`
+    if (!ATW_MEMBER_STATUSES.includes(raw.status)) return `members[${index}].status is not a transport status`
     for (const field of ['label', 'detail']) {
       if (raw[field] !== null && raw[field] !== undefined && (typeof raw[field] !== 'string' || raw[field].length > 200)) {
         return `members[${index}].${field} must be a string of at most 200 chars or null`
@@ -232,13 +232,13 @@ export function createMawStatus({
         return `members[${index}].${field} must be a safe integer or null`
       }
     }
-    if (raw.task_kind !== null && raw.task_kind !== undefined && !MAW_TASK_KINDS.includes(raw.task_kind)) {
+    if (raw.task_kind !== null && raw.task_kind !== undefined && !ATW_TASK_KINDS.includes(raw.task_kind)) {
       return `members[${index}].task_kind is unknown`
     }
-    if (raw.verdict !== null && raw.verdict !== undefined && !MAW_VERDICTS.includes(raw.verdict)) {
+    if (raw.verdict !== null && raw.verdict !== undefined && !ATW_VERDICTS.includes(raw.verdict)) {
       return `members[${index}].verdict is unknown`
     }
-    if (raw.terminate !== null && raw.terminate !== undefined && !MAW_TERMINATE.includes(raw.terminate)) {
+    if (raw.terminate !== null && raw.terminate !== undefined && !ATW_TERMINATE.includes(raw.terminate)) {
       return `members[${index}].terminate is unknown`
     }
     if (raw.stalled !== undefined && typeof raw.stalled !== 'boolean') {
@@ -262,15 +262,15 @@ export function createMawStatus({
     if (body.workflow !== null && body.workflow !== undefined && (typeof body.workflow !== 'string' || body.workflow.length > 200)) {
       return 'workflow must be a string of at most 200 chars or null'
     }
-    if (!MAW_QUALITIES.includes(body.quality)) return 'quality must be ok/degraded/stale'
+    if (!ATW_QUALITIES.includes(body.quality)) return 'quality must be ok/degraded/stale'
     if (body.quality_detail !== null && body.quality_detail !== undefined && (typeof body.quality_detail !== 'string' || body.quality_detail.length > 64)) {
       return 'quality_detail must be a string of at most 64 chars or null'
     }
-    if (body.terminal !== null && body.terminal !== undefined && !MAW_TERMINALS.includes(body.terminal)) {
+    if (body.terminal !== null && body.terminal !== undefined && !ATW_TERMINALS.includes(body.terminal)) {
       return 'terminal must be completed/cancelled/completed-with-findings or null'
     }
     if (!Array.isArray(body.members)) return 'members must be an array'
-    if (body.members.length > MAW_MEMBER_LIMIT) return `member-limit: at most ${MAW_MEMBER_LIMIT} members`
+    if (body.members.length > ATW_MEMBER_LIMIT) return `member-limit: at most ${ATW_MEMBER_LIMIT} members`
     const seen = new Set()
     for (let i = 0; i < body.members.length; i++) {
       const problem = validateMember(body.members[i], i)
@@ -297,9 +297,9 @@ export function createMawStatus({
     req.on('data', (chunk) => {
       if (aborted) return
       bytes += Buffer.byteLength(chunk, 'utf8')
-      if (bytes > MAW_MAX_BODY_BYTES) {
+      if (bytes > ATW_MAX_BODY_BYTES) {
         aborted = true
-        fail(res, 413, 'payload-too-large', `snapshot must not exceed ${MAW_MAX_BODY_BYTES} bytes`)
+        fail(res, 413, 'payload-too-large', `snapshot must not exceed ${ATW_MAX_BODY_BYTES} bytes`)
         req.resume()
         return
       }
@@ -470,7 +470,7 @@ export function createMawStatus({
 
   function handleStream(req, res) {
     if (sseClients.size >= sseClientLimit) {
-      return fail(res, 503, 'sse-limit', 'Too many MAW SSE clients')
+      return fail(res, 503, 'sse-limit', 'Too many ATW SSE clients')
     }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -480,7 +480,7 @@ export function createMawStatus({
     touchConsumption()
     sseClients.add(res)
     ensureHeartbeat()
-    res.write(`event: maw\ndata: ${JSON.stringify(envelope())}\n\n`)
+    res.write(`event: atw\ndata: ${JSON.stringify(envelope())}\n\n`)
     req.on('close', () => {
       sseClients.delete(res)
       if (sseClients.size === 0 && heartbeat) {
@@ -491,7 +491,7 @@ export function createMawStatus({
   }
 
   /**
-   * Connect-style middleware. Mount with `app.use('/api/maw', maw.middleware())` —
+   * Connect-style middleware. Mount with `app.use('/api/atw', atw.middleware())` —
    * connect strips the mount prefix, so req.url is '/status', '/status/stream'.
    * A missing `next` (plain http.createServer mount, no connect stack) degrades to
    * a 404 instead of throwing — an unknown path must never crash the process.
@@ -500,7 +500,7 @@ export function createMawStatus({
     const pathname = (req.url || '/').split('?')[0]
     if (pathname !== '/status' && pathname !== '/status/stream') {
       if (typeof next === 'function') { next(); return }
-      return fail(res, 404, 'not-found', 'Unknown MAW path')
+      return fail(res, 404, 'not-found', 'Unknown ATW path')
     }
     if (!hostAllowed(req)) return fail(res, 403, 'host-not-allowed', 'Host not allowed')
 
@@ -542,5 +542,5 @@ export function createMawStatus({
     sseClients.clear()
   }
 
-  return { middleware, stats, stop, MAW_BASE_ROLES }
+  return { middleware, stats, stop, ATW_BASE_ROLES }
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isOnFloor, isOnObstacle, visuallyOverlapping, ZONE_FLOOR_RECTS } from '../src/systems/movementSystem.js'
-import { restSeatFor, startMawChoreography } from '../src/systems/mawChoreography.js'
+import { restSeatFor, startAtwChoreography } from '../src/systems/atwChoreography.js'
 import { useOfficeStore as store } from '../src/systems/store.js'
 
 const members = (count) => Array.from({ length: count }, (_, index) => ({ id: `exec-${index}`, role: 'executor', status: 'working' }))
@@ -27,36 +27,36 @@ let stop
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(1000)
-  store.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null, isPaused: false })
+  store.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null, isPaused: false })
 })
 afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); vi.restoreAllMocks() })
 
-describe('AVO-204 direct MAW hydration geometry', () => {
+describe('AVO-204 direct ATW hydration geometry', () => {
   it.each([9, 50])('places %i running executors on free floor with visual member clearance', (count) => {
-    store.getState().applyMawSnapshot(envelope(members(count)))
+    store.getState().applyAtwSnapshot(envelope(members(count)))
     const agents = Object.values(store.getState().agents)
     expect(agents).toHaveLength(count)
     expect(collisions(agents)).toEqual([])
     for (const agent of agents) {
       expect(inRect(agent.position, ZONE_FLOOR_RECTS.mainOffice)).toBe(true)
-      expect(agent.position).toEqual(agent.maw.workSeat)
+      expect(agent.position).toEqual(agent.atw.workSeat)
     }
   })
 
   it('keeps safe work bindings through hydration reorder and a later choreography audit', async () => {
     const team = members(9)
-    store.getState().applyMawSnapshot(envelope(team))
-    const assigned = Object.fromEntries(Object.values(store.getState().agents).map((agent) => [agent.id, { ...agent.maw.workSeat }]))
-    stop = startMawChoreography(store, { resumeCurrent: true })
-    store.getState().applyMawSnapshot({ ...envelope([...team].reverse()), seq: 2, dashboard_hydration: 2 })
+    store.getState().applyAtwSnapshot(envelope(team))
+    const assigned = Object.fromEntries(Object.values(store.getState().agents).map((agent) => [agent.id, { ...agent.atw.workSeat }]))
+    stop = startAtwChoreography(store, { resumeCurrent: true })
+    store.getState().applyAtwSnapshot({ ...envelope([...team].reverse()), seq: 2, dashboard_hydration: 2 })
     const id = 'exec-8~executor'
     store.setState({ agents: { ...store.getState().agents, [id]: { ...store.getState().agents[id], position: { x: 200, y: 200 } } } })
     await vi.advanceTimersByTimeAsync(5000)
     const audited = store.getState().agents[id]
-    expect(audited.maw.workSeat).toEqual(assigned[id])
+    expect(audited.atw.workSeat).toEqual(assigned[id])
     expect(audited.groupTarget).toEqual(assigned[id])
     expect(isOnObstacle(audited.groupTarget.x, audited.groupTarget.y)).toBe(false)
-    for (const agent of Object.values(store.getState().agents)) expect(agent.maw.workSeat).toEqual(assigned[agent.id])
+    for (const agent of Object.values(store.getState().agents)) expect(agent.atw.workSeat).toEqual(assigned[agent.id])
   })
 
   it('allocates distinct free meeting positions for colliding rest-seat hashes', () => {
@@ -70,7 +70,7 @@ describe('AVO-204 direct MAW hydration geometry', () => {
       else bySeat.set(key, id)
     }
     expect(pair).toHaveLength(2)
-    store.getState().applyMawSnapshot(envelope(pair.map((id) => ({ id, role: 'executor', status: 'idle' })), { workflow: null }))
+    store.getState().applyAtwSnapshot(envelope(pair.map((id) => ({ id, role: 'executor', status: 'idle' })), { workflow: null }))
     const agents = Object.values(store.getState().agents)
     expect(collisions(agents)).toEqual([])
     for (const agent of agents) expect(inRect(agent.position, ZONE_FLOOR_RECTS.meetingRoom)).toBe(true)
@@ -78,16 +78,16 @@ describe('AVO-204 direct MAW hydration geometry', () => {
 
   it('retains work bindings and clearance when a full team loses and gains members', () => {
     const original = members(50)
-    store.getState().applyMawSnapshot(envelope(original))
+    store.getState().applyAtwSnapshot(envelope(original))
     const retained = original.slice(20)
     const bindings = Object.fromEntries(retained.map((member) => {
       const id = `${member.id}~executor`
-      return [id, { ...store.getState().agents[id].maw.workSeat }]
+      return [id, { ...store.getState().agents[id].atw.workSeat }]
     }))
     const joined = members(20).map((member) => ({ ...member, id: `new-${member.id}` }))
-    store.getState().applyMawSnapshot({ ...envelope([...joined, ...retained].reverse()), seq: 2, dashboard_hydration: 2 })
+    store.getState().applyAtwSnapshot({ ...envelope([...joined, ...retained].reverse()), seq: 2, dashboard_hydration: 2 })
     expect(collisions(Object.values(store.getState().agents))).toEqual([])
-    for (const [id, position] of Object.entries(bindings)) expect(store.getState().agents[id].maw.workSeat).toEqual(position)
+    for (const [id, position] of Object.entries(bindings)) expect(store.getState().agents[id].atw.workSeat).toEqual(position)
   })
 
   it('allocates a mixed 50-member team deterministically without placement randomness', () => {
@@ -95,16 +95,16 @@ describe('AVO-204 direct MAW hydration geometry', () => {
     const team = [{ id: 'manager-one', role: 'manager', status: 'working' },
       ...members(49).map((member, index) => ({ ...member, role: roles[index % roles.length] }))]
     vi.spyOn(Math, 'random').mockImplementation(() => { throw new Error('hydration placement must not use randomness') })
-    store.getState().applyMawSnapshot(envelope(team))
+    store.getState().applyAtwSnapshot(envelope(team))
     const first = Object.fromEntries(Object.values(store.getState().agents).map((agent) => [agent.id, { ...agent.position }]))
     expect(collisions(Object.values(store.getState().agents))).toEqual([])
-    store.setState({ agents: {}, mawMeta: null })
-    store.getState().applyMawSnapshot(envelope(team))
+    store.setState({ agents: {}, atwMeta: null })
+    store.getState().applyAtwSnapshot(envelope(team))
     expect(Object.fromEntries(Object.values(store.getState().agents).map((agent) => [agent.id, agent.position]))).toEqual(first)
   })
 
   it('keeps a full resting team on free meeting-room floor', () => {
-    store.getState().applyMawSnapshot(envelope(members(50).map((member) => ({ ...member, status: 'idle' })), { workflow: null }))
+    store.getState().applyAtwSnapshot(envelope(members(50).map((member) => ({ ...member, status: 'idle' })), { workflow: null }))
     const agents = Object.values(store.getState().agents)
     expect(agents).toHaveLength(50)
     for (const agent of agents) {

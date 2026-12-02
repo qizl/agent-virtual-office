@@ -347,7 +347,7 @@ const ROLE_BEHAVIOR_OVERRIDES = Object.freeze({
   worker:   {},  // generalist like dev
   checker:  { [FAMILIES.EXECUTE]: 'magnifier',  [FAMILIES.READ]:   'magnifier',   [FAMILIES.SEARCH]: 'magnifier' },
   dev:      {},  // generalist baseline
-  // MAW base roles (maw mode; dynamic members are <key>~<base-role>)
+  // ATW base roles (atw mode; dynamic members are <key>~<base-role>)
   manager:        { [FAMILIES.CREATE]: 'gantt-chart', [FAMILIES.UPDATE]: 'gantt-chart' },
   'decision-maker': { [FAMILIES.CREATE]: 'whiteboard', [FAMILIES.UPDATE]: 'whiteboard' },
   executor:       {},  // generalist like dev

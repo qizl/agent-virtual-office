@@ -7,12 +7,12 @@ import { agentRenderKey } from '../src/components/PixelOffice.jsx'
 
 const config = { integration: 'dashboard', project: 'project a', task: 'task&1', error: null }
 function snapshot(status = 'blocked', terminal = null) {
-  return { schema: 'avo.maw-snapshot/1', sampled_at: 1000, workflow: 'develop', quality: 'ok',
+  return { schema: 'avo.atw-snapshot/1', sampled_at: 1000, workflow: 'develop', quality: 'ok',
     quality_detail: null, terminal, members: [{ id: 'executor', role: 'executor', status, label: 'Recorded result',
       detail: null, round: 1, task_kind: 'dev', verdict: status === 'blocked' ? 'fail' : 'pass', terminate: null, stalled: false }] }
 }
 function fixture(overrides = {}) {
-  return { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+  return { schema: 'avo.atw-history/1', project: config.project, task: config.task,
     terminal: 'completed-with-findings', eligible: true, complete: false, warnings: ['Some transaction history is missing'],
     steps: [
       { id: 'result-1', kind: 'task-result', label: 'Recorded failed review', recorded_at: null,
@@ -47,13 +47,13 @@ function player(overrides = {}) {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(10000)
-  useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null,
+  useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null,
     dashboardSync: null, dashboardRetry: 0, dashboardHistory: null, dashboardHistoryToggle: 0, isPaused: false })
 })
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 function pagedFixture(total = 241) {
-  const metadata = { schema: 'avo.maw-history/2', project: config.project, task: config.task,
+  const metadata = { schema: 'avo.atw-history/2', project: config.project, task: config.task,
     revision: 'a'.repeat(64), total, page_size: 24, eligible: true, complete: true, warnings: [],
     terminal: 'completed-with-findings', roster: [{ id: 'executor', role: 'executor' }] }
   const frame = (i) => ({
@@ -61,7 +61,7 @@ function pagedFixture(total = 241) {
     seq: i + 1,
   })
   function page(start) {
-    return { schema: 'avo.maw-history-page/2', project: config.project, task: config.task,
+    return { schema: 'avo.atw-history-page/2', project: config.project, task: config.task,
       revision: metadata.revision, start, total, checkpoint: start === 0 ? null : frame(start - 1),
       checkpoint_arrived: start === 0 ? [] : ['executor'], checkpoint_handoffs: [],
       duty_feed: { version: 1, coverage: 'complete' },
@@ -520,16 +520,16 @@ describe('Iframe-owned playback lifecycle', () => {
 describe('History owns the office scene', () => {
   it('replaces historical facts without remounting character identities', () => {
     const id = 'executor~executor'
-    useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq: 1, snapshot: snapshot('done', 'completed-with-findings') })
-    const liveKey = agentRenderKey(id, useOfficeStore.getState().mawMeta)
+    useOfficeStore.getState().applyAtwSnapshot({ server_epoch: 1, seq: 1, snapshot: snapshot('done', 'completed-with-findings') })
+    const liveKey = agentRenderKey(id, useOfficeStore.getState().atwMeta)
     const neutral = snapshot('idle')
     neutral.members[0].label = 'Role record not yet reviewed'
     for (const seq of [1, 2, 3]) {
-      useOfficeStore.getState().applyMawSnapshot({ server_epoch: 0, seq, snapshot: neutral, dashboard_history: true })
+      useOfficeStore.getState().applyAtwSnapshot({ server_epoch: 0, seq, snapshot: neutral, dashboard_history: true })
       const state = useOfficeStore.getState()
-      expect(state.mawMeta).toMatchObject({ terminal: null, dashboard_history: true, seq })
+      expect(state.atwMeta).toMatchObject({ terminal: null, dashboard_history: true, seq })
       expect(state.agents[id]).toMatchObject({ name: 'Role record not yet reviewed', bubble: 'Role record not yet reviewed', status: 'idle' })
-      expect(agentRenderKey(id, state.mawMeta)).toBe(liveKey)
+      expect(agentRenderKey(id, state.atwMeta)).toBe(liveKey)
     }
     expect(agentRenderKey(id, { seq: 999 })).toBe(liveKey)
   })
@@ -547,7 +547,7 @@ describe('History owns the office scene', () => {
     const first = useOfficeStore.getState()
     const firstStepDuration = first.dashboardHistory.step_duration_ms
     expect(first.dashboardHistory).toMatchObject({ state: 'playing', step: 1 })
-    expect(first.mawMeta.terminal).toBeNull()
+    expect(first.atwMeta.terminal).toBeNull()
     expect(first.isPaused).toBe(true)
     expect(first.agents['executor~executor']).toMatchObject({ status: 'blocked', isMoving: false, inGroupEvent: false })
     first.togglePause()
@@ -555,7 +555,7 @@ describe('History owns the office scene', () => {
     await vi.advanceTimersByTimeAsync(120000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(useOfficeStore.getState().dashboardHistory.step).toBe(1)
-    expect(useOfficeStore.getState().mawMeta.quality).toBe('ok')
+    expect(useOfficeStore.getState().atwMeta.quality).toBe('ok')
     useOfficeStore.getState().togglePause()
     await vi.advanceTimersByTimeAsync(firstStepDuration + 50)
     const second = useOfficeStore.getState()
@@ -580,7 +580,7 @@ describe('History owns the office scene', () => {
 
     const id = 'executor~executor'
     const initial = useOfficeStore.getState()
-    const rest = initial.agents[id].maw.restSeat
+    const rest = initial.agents[id].atw.restSeat
     expect(initial.dashboardHistory).toMatchObject({ state: 'playing', step: 1 })
     expect(initial.dashboardHistoryPresentation.agents[id].position).toMatchObject(rest)
 
@@ -640,7 +640,7 @@ describe('History owns the office scene', () => {
     const sought = useOfficeStore.getState()
     expect(sought.dashboardHistory).toMatchObject({ state: 'paused', step: 3, locating: true })
     expect(sought.dashboardHistory.position_ms).toBe(current.dashboardHistory.duration_ms - 1)
-    expect(sought.agents['reviewer~reviewer'].maw.verdict).toBe('fail')
+    expect(sought.agents['reviewer~reviewer'].atw.verdict).toBe('fail')
     expect(sought.dashboardHistoryPresentation.agents['reviewer~reviewer'].active).toBe(true)
     await vi.advanceTimersByTimeAsync(500)
     const located = structuredClone(useOfficeStore.getState().dashboardHistoryPresentation)
@@ -648,7 +648,7 @@ describe('History owns the office scene', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(useOfficeStore.getState().dashboardHistoryPresentation).toEqual(located)
     host.send({ ...command('seek'), position_ms: 1500 })
-    expect(useOfficeStore.getState().agents['reviewer~reviewer'].maw.verdict).toBeNull()
+    expect(useOfficeStore.getState().agents['reviewer~reviewer'].atw.verdict).toBeNull()
     expect(useOfficeStore.getState().dashboardHistoryPresentation.agents['reviewer~reviewer'].active).toBe(false)
     await vi.advanceTimersByTimeAsync(500)
     // Playing seek holds target time while locating, then crosses a step boundary

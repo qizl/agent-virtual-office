@@ -1,4 +1,4 @@
-"""Focused plan-revision degradation tests for scripts/maw_projection.py.
+"""Focused plan-revision degradation tests for scripts/atw_projection.py.
 
 Covers the Windows R2 visualization defect and its audit findings
 (WIN-R2-VISR-001/002): a legitimate plan revision (plan_ref:drifted plus
@@ -21,7 +21,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import maw_projection as mp  # noqa: E402
+import atw_projection as mp  # noqa: E402
 
 ROLES = ["manager-1", "decision-maker-1", "executor-1", "executor-2", "reviewer-1"]
 
@@ -35,7 +35,7 @@ MUTABLE_POLICY = {"kind": "reviewed-plan", "source_immutable": False}
 
 
 def task(seq, round_, type_, status, ref=None, node=None, logical=None):
-    return {"schema": "maw.task/3", "seq": seq, "round": round_, "type": type_, "status": status,
+    return {"schema": "atw.task/3", "seq": seq, "round": round_, "type": type_, "status": status,
             "ref_task": ref, "workflow_node_id": node, "logical_work_id": logical,
             "plan_digest": None, "record_repair": None, "details": None, "agent": None,
             "session": None, "result": None, "review": None}
@@ -50,7 +50,7 @@ def attempt(n, task_file, verdict):
 
 
 def obligation(disposition, attempts=(), internal_attempts=()):
-    # Key and object mirror the MAW engine: obligation_key(node, "current-plan").
+    # Key and object mirror the ATW engine: obligation_key(node, "current-plan").
     return {"node": "plan", "object": "current-plan", "object_kind": "plan",
             "disposition": disposition, "attempts": list(attempts),
             "internal_attempts": list(internal_attempts)}
@@ -65,22 +65,22 @@ class PlanRevisionTests(unittest.TestCase):
         self.plan_path.parent.mkdir(parents=True)
         self.plan_path.write_text("plan draft v1", encoding="utf-8")
         self.digest = hashlib.sha256(self.plan_path.read_bytes()).hexdigest()
-        runtime = self.root / ".agents" / "plugins" / "ai-engineering-kit" / "skills" / "multi-agent-workflow" / ".runtime" / "win-r2"
+        runtime = self.root / ".agents" / "plugins" / "ai-engineering-kit" / "skills" / "agent-team-workflow" / ".runtime" / "win-r2"
         self.runtime = runtime
         self.write_manifest()
         self.write_workflow(blocking="plan-revision-in-progress", disposition="awaiting-rework")
-        self.write(runtime / "manager-1" / "ready.json", {"schema": "maw.ready/1", "status": "ready"})
-        self.write(runtime / "reviewer-1" / "ready.json", {"schema": "maw.ready/1", "status": "confirmed"})
+        self.write(runtime / "manager-1" / "ready.json", {"schema": "atw.ready/1", "status": "ready"})
+        self.write(runtime / "reviewer-1" / "ready.json", {"schema": "atw.ready/1", "status": "confirmed"})
         self.write(runtime / "reviewer-1" / "task-001.json",
                    task(1, 1, "plan-review", "review-failed", node="plan"))
-        self.write(runtime / "decision-maker-1" / "ready.json", {"schema": "maw.ready/1", "status": "confirmed"})
+        self.write(runtime / "decision-maker-1" / "ready.json", {"schema": "atw.ready/1", "status": "confirmed"})
         self.write(runtime / "decision-maker-1" / "task-002.json",
                    task(2, 1, "dev", "in-progress", ref="reviewer-1/task-001.json", node="plan",
                         logical="plan-revision"))
-        self.write(runtime / "executor-1" / "ready.json", {"schema": "maw.ready/1", "status": "confirmed"})
+        self.write(runtime / "executor-1" / "ready.json", {"schema": "atw.ready/1", "status": "confirmed"})
         self.write(runtime / "executor-1" / "task-003.json",
                    task(3, 1, "dev", "in-progress", logical="impl"))
-        self.write(runtime / "executor-2" / "ready.json", {"schema": "maw.ready/1", "status": "confirmed"})
+        self.write(runtime / "executor-2" / "ready.json", {"schema": "atw.ready/1", "status": "confirmed"})
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -91,7 +91,7 @@ class PlanRevisionTests(unittest.TestCase):
 
     def write_manifest(self, status="in-progress", digest=None):
         self.write(self.runtime / "task.json", {
-            "schema": "maw.manifest/2", "status": status, "roles": ROLES,
+            "schema": "atw.manifest/2", "status": status, "roles": ROLES,
             "plan_ref": "docs/plan.md",
             "plan_digest": f"sha256:{digest or self.digest}"})
 
@@ -102,7 +102,7 @@ class PlanRevisionTests(unittest.TestCase):
             # was published and failed, which is what opens the rework obligation.
             attempts = (attempt(1, "reviewer-1/task-001.json", "fail"),)
         state = {
-            "schema": "maw.workflow/1", "selection": {"title": "win r2"},
+            "schema": "atw.workflow/1", "selection": {"title": "win r2"},
             "definition": {"nodes": WORKFLOW_NODES},
             "nodes": {"plan": {"status": node_status, "blocking": blocking}},
             "review_obligations": {"plan:current-plan": obligation(
@@ -372,7 +372,7 @@ class PlanRevisionTests(unittest.TestCase):
         manifest["roles"].append("decision-maker-2")
         self.write(self.runtime / "task.json", manifest)
         self.write(self.runtime / "decision-maker-2" / "ready.json",
-                   {"schema": "maw.ready/1", "status": "confirmed"})
+                   {"schema": "atw.ready/1", "status": "confirmed"})
 
     def test_renamed_newest_revision_file_is_rejected(self):
         # P2: one unbound folder must refuse the exception — skipping it would
@@ -675,7 +675,7 @@ class PlanRevisionTests(unittest.TestCase):
         self.write_workflow(blocking="development-in-progress", node_status="completed",
                             disposition="awaiting-rework")
         self.write(self.runtime / "workflow.json", {
-            "schema": "maw.workflow/1", "selection": {"title": "win r2"},
+            "schema": "atw.workflow/1", "selection": {"title": "win r2"},
             "definition": {"nodes": WORKFLOW_NODES}, "policy": MUTABLE_POLICY,
             "nodes": {"plan": {"status": "completed"},
                       "dev": {"status": "running", "blocking": "development-in-progress"}},

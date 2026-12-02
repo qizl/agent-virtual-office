@@ -11,14 +11,14 @@ from unittest import mock
 
 import fixtures
 
-_spec = importlib.util.spec_from_file_location("maw_history", fixtures.AVO_ROOT / "scripts" / "maw_history.py")
+_spec = importlib.util.spec_from_file_location("atw_history", fixtures.AVO_ROOT / "scripts" / "atw_history.py")
 history = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(history)
 
 DIGEST = "sha256:" + "d" * 64
 BEFORE = "sha256:" + "a" * 64
 AFTER = "sha256:" + "b" * 64
-TASK = "maw-synth-001"
+TASK = "atw-synth-001"
 
 
 def runtime(*, status="completed", executor_tasks=(), reviewer_tasks=()):
@@ -96,7 +96,7 @@ def member_registration(directory, role="reviewer-2", revision=2):
     manifest = json.loads((directory / "task.json").read_text())
     manifest["roles"].append(role)
     fixtures.write(directory / "task.json", manifest)
-    fixtures.write(directory / role / "ready.json", {"schema": "maw.ready/1", "status": "confirmed"})
+    fixtures.write(directory / role / "ready.json", {"schema": "atw.ready/1", "status": "confirmed"})
     workflow = json.loads((directory / "workflow.json").read_text())
     workflow["revision"] = revision + 1
     fixtures.write(directory / "workflow.json", workflow)
@@ -114,7 +114,7 @@ def member_registration(directory, role="reviewer-2", revision=2):
 
 class HistoryTest(unittest.TestCase):
     def test_history_uses_canonical_projection_without_replacing_its_decoder(self):
-        self.assertIs(history.projection, sys.modules["maw_projection"])
+        self.assertIs(history.projection, sys.modules["atw_projection"])
         self.assertIsNot(history.projection.read_json_capped, history._read_history_json_capped)
         reader = history.projection.read_json_capped
         root, directory = runtime(executor_tasks=[fixtures.task(1, status="dev-complete")])
@@ -127,7 +127,7 @@ class HistoryTest(unittest.TestCase):
             with self.subTest(version=version):
                 root, directory = runtime()
                 workflow = json.loads((directory / "workflow.json").read_bytes())
-                workflow["schema"] = f"maw.workflow/{version}"
+                workflow["schema"] = f"atw.workflow/{version}"
                 fixtures.write(directory / "workflow.json", workflow)
 
                 def tree():
@@ -147,7 +147,7 @@ class HistoryTest(unittest.TestCase):
     def test_unknown_workflow_contract_remains_rejected_without_writes(self):
         root, directory = runtime()
         workflow = json.loads((directory / "workflow.json").read_bytes())
-        workflow["schema"] = "maw.workflow/99"
+        workflow["schema"] = "atw.workflow/99"
         fixtures.write(directory / "workflow.json", workflow)
         before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
         state = history.projection.read_runtime_state(root, TASK)
@@ -325,7 +325,7 @@ class HistoryTest(unittest.TestCase):
         root, directory = runtime(executor_tasks=[fixtures.task(1, status="review-failed")],
                                   reviewer_tasks=[fixtures.task(2, type_="review", status="review-failed", ref_task="executor-1/task-001")])
         # Today's exit records do not prove an inability to meet in the past.
-        fixtures.write(directory / "executor-1" / "terminate.json", {"schema": "maw.terminate/1", "status": "confirmed"})
+        fixtures.write(directory / "executor-1" / "terminate.json", {"schema": "atw.terminate/1", "status": "confirmed"})
         result = read(root)
         review = next(step for step in result["steps"] if step["id"] == "task-result:reviewer-1/task-002")
         edge = review["cue"]["handoff"]
@@ -433,7 +433,7 @@ class HistoryTest(unittest.TestCase):
         op = operation(directory, {"action": "assign-dev", "role": "executor-1", "node": "develop",
                                    "seq": 1, "task": published}, suffix="assign001")
         result = read(root)
-        self.assertEqual(result["schema"], "avo.maw-history/1")
+        self.assertEqual(result["schema"], "avo.atw-history/1")
         self.assertEqual(result["project"], "fixed-project")
         self.assertEqual(result["task"], TASK)
         first = result["steps"][0]

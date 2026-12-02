@@ -47,12 +47,12 @@ function nearTarget(from) {
 }
 
 function isDashboardHistory(state) {
-  return state.integration === 'dashboard' && Boolean(state.mawMeta?.dashboard_history)
+  return state.integration === 'dashboard' && Boolean(state.atwMeta?.dashboard_history)
 }
 
 function liveAttentionByAgent(state) {
-  // MAW projects the live task's observed statuses directly onto its roster.
-  return state.mode === 'maw' && !isDashboardHistory(state) ? state.agents : state.externalStatus
+  // ATW projects the live task's observed statuses directly onto its roster.
+  return state.mode === 'atw' && !isDashboardHistory(state) ? state.agents : state.externalStatus
 }
 
 export default function OfficePet() {

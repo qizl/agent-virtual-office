@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""maw-office.py — explicit-start read-only bridge from a Multi-Agent-Workflow
-runtime into the AVO office animation (plan: docs/development/multi-agent-workflow/
-multi-agent-workflow-office-animation-2026-10-22.md, contract avo.maw-snapshot/1).
+"""atw-office.py — explicit-start read-only bridge from a Multi-Agent-Workflow
+runtime into the AVO office animation (plan: docs/development/agent-team-workflow/
+agent-team-workflow-office-animation-2026-10-22.md, contract avo.atw-snapshot/1).
 
-Lifecycle mirrors the MAW Dashboard: never starts without --serve (exit 2),
+Lifecycle mirrors the ATW Dashboard: never starts without --serve (exit 2),
 loopback-only pushes, read-only over the watched project, idle self-stop.
 
-    python3 scripts/maw-office.py --serve --project-root <project-root> [--task-id <id>]
+    python3 scripts/atw-office.py --serve --project-root <project-root> [--task-id <id>]
 
 Development principles (plan §1.1): the driving data is exactly the Dashboard's
 .runtime file set — no second data source, no target-project writes, no workflow
@@ -34,7 +34,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import importlib.util
 _projection_spec = importlib.util.spec_from_file_location(
-    "maw_projection", Path(__file__).with_name("maw_projection.py"))
+    "atw_projection", Path(__file__).with_name("atw_projection.py"))
 projection = importlib.util.module_from_spec(_projection_spec)
 _projection_spec.loader.exec_module(projection)
 for _name in dir(projection):
@@ -98,7 +98,7 @@ def post_snapshot(base_url: str, payload: dict, token: str | None, host_header: 
     env proxy config must not redirect the snapshot (or the token)."""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
-        f"{base_url}/api/maw/status",
+        f"{base_url}/api/atw/status",
         data=data,
         method="POST",
         headers={
@@ -146,7 +146,7 @@ def release_lease(base_url: str, producer_id: str, token: str | None, host_heade
     proxy must never see it (review 2026-10-23 P1: the cleanup branch used the
     default opener and delivered the token to a local isolation proxy)."""
     request = urllib.request.Request(
-        f"{base_url}/api/maw/status",
+        f"{base_url}/api/atw/status",
         data=json.dumps({"producer": producer_id}).encode("utf-8"),
         method="DELETE",
         headers={
@@ -164,9 +164,9 @@ def release_lease(base_url: str, producer_id: str, token: str | None, host_heade
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="maw-office.py", description="Drive the AVO office from a MAW runtime (explicit start only).")
+    parser = argparse.ArgumentParser(prog="atw-office.py", description="Drive the AVO office from an ATW runtime (explicit start only).")
     parser.add_argument("--serve", action="store_true", help="required to start (the bridge never starts on its own)")
-    parser.add_argument("--project-root", help="project containing the MAW .runtime (default: dashboard registry order)")
+    parser.add_argument("--project-root", help="project containing the ATW .runtime (default: dashboard registry order)")
     parser.add_argument("--task-id", help="pin a task (default: dashboard mtime order, then fixed)")
     parser.add_argument("--office-url", default="http://127.0.0.1:5173", help="loopback office origin (default http://127.0.0.1:5173)")
     parser.add_argument("--poll-seconds", type=int, default=2, help="runtime polling cadence, 1..300 (default 2)")
@@ -197,7 +197,7 @@ def run(args) -> int:
     task_id = pick_task(project_root / RUNTIME_REL, args.task_id)
     log(f"project {project_root} task {task_id} -> {base_url}")
 
-    producer_id = f"maw-office-{secrets.token_hex(6)}"
+    producer_id = f"atw-office-{secrets.token_hex(6)}"
     seq = 0
     last_fingerprint = None
     last_publish = 0.0

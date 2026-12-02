@@ -15,7 +15,7 @@ const event = { result_id: 'result-1', duty_id: 'duty-1', sender_member_id: 'exe
 const fact = { title: '验证状态 🧭', phase: 'submitted', at: submittedAt, verdict: 'fail' }
 
 function snapshot(overrides = {}) {
-  return { schema: 'avo.maw-snapshot/1', sampled_at: Date.parse(consumedAt), workflow: 'MAW',
+  return { schema: 'avo.atw-snapshot/1', sampled_at: Date.parse(consumedAt), workflow: 'ATW',
     quality: 'ok', terminal: null, execution_state: 'started', members, ...overrides }
 }
 
@@ -147,10 +147,10 @@ describe('Role result facts in replay', () => {
     const { plans } = prepareHistoryTimeline([assigned, later], roster)
     expect(plans[0].entries[reviewer].segments[0].distance).toBe(0)
     expect(sampleHistoryPresentation(plans[0], { step_elapsed_ms: plans[0].duration_ms }).agents[reviewer])
-      .toMatchObject({ isMoving: false, active: false, position: roster[reviewer].maw.restSeat })
+      .toMatchObject({ isMoving: false, active: false, position: roster[reviewer].atw.restSeat })
     expect(plans[1].entries[reviewer].segments[0].distance).toBeGreaterThan(0)
     expect(sampleHistoryPresentation(plans[1], { step_elapsed_ms: plans[1].duration_ms }).agents[reviewer])
-      .toMatchObject({ isMoving: false, position: roster[reviewer].maw.workSeat })
+      .toMatchObject({ isMoving: false, position: roster[reviewer].atw.workSeat })
   })
 
   it('has a single approach and return, reveals receipt on its step, and samples the same replay positions', () => {
@@ -177,7 +177,7 @@ describe('Role result facts in replay', () => {
     expect(sampleHistoryPresentation(sought, { step_elapsed_ms: elapsed, locating: false })).toEqual(talking)
     expect(sampleHistoryPresentation(plans[1], { step_elapsed_ms: elapsed }, true)).toMatchObject({
       role_handoff: event, links: [],
-      agents: { [handoff.sender]: { position: roster[handoff.sender].maw.workSeat, isMoving: false } },
+      agents: { [handoff.sender]: { position: roster[handoff.sender].atw.workSeat, isMoving: false } },
     })
     expect(sampleHistoryPresentation(plans[2], { step_elapsed_ms: 0 })).toMatchObject({
       role_handoff: { ...event, consumed_at: consumedAt }, links: [],
@@ -193,7 +193,7 @@ describe('Role result facts in replay', () => {
     const mismatch = step('wrong-kind', { ...event, consumed_at: consumedAt })
     const steps = [submit, mismatch]
     const roster = historyRosterFor(steps)
-    roster['manager-1~manager'].maw.workSeat = { x: -100, y: -100 }
+    roster['manager-1~manager'].atw.workSeat = { x: -100, y: -100 }
     const { plans } = prepareHistoryTimeline(steps, roster)
     expect(plans[0].handoff).toBeNull()
     expect(sampleHistoryPresentation(plans[0], { step_elapsed_ms: 0 }).role_handoff).toEqual(event)
@@ -228,7 +228,7 @@ it('freezes previously accepted facts on a stale response and only admits the ne
   vi.useFakeTimers()
   vi.setSystemTime(10000)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null,
+  useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null,
     dashboardSync: null, dashboardRetry: 0, showWorkflow: false, isPaused: false })
   const reply = (seq, title, quality = 'ok', epoch = 1) => ({ ok: true, status: 200, json: async () => ({
     ok: true, data: { server_epoch: epoch, seq, snapshot: snapshot({ quality, members: [
@@ -243,7 +243,7 @@ it('freezes previously accepted facts on a stale response and only admits the ne
     .mockResolvedValue(reply(1, 'new epoch', 'ok', 2)))
   cleanup = startDashboardIntegration(useOfficeStore, { project: 'project', task: 'task' })
   const state = () => useOfficeStore.getState()
-  const title = () => state().agents['executor-1~executor'].maw.duty_facts.items[0].title
+  const title = () => state().agents['executor-1~executor'].atw.duty_facts.items[0].title
   await vi.advanceTimersByTimeAsync(0)
   expect(title()).toBe('first')
   await vi.advanceTimersByTimeAsync(4000)
@@ -251,9 +251,9 @@ it('freezes previously accepted facts on a stale response and only admits the ne
   expect(state().dashboardSync).toMatchObject({ state: 'stale', lastValidAt: 10000 })
   await vi.advanceTimersByTimeAsync(2000)
   expect(title()).toBe('recovered')
-  expect(state().mawMeta.dashboard_recovery).toBe(1)
+  expect(state().atwMeta.dashboard_recovery).toBe(1)
   await vi.advanceTimersByTimeAsync(4000)
   expect(title()).toBe('new epoch')
-  expect(state().mawMeta.dashboard_recovery).toBe(2)
+  expect(state().atwMeta.dashboard_recovery).toBe(2)
   expect(state().dashboardSync.lastValidAt).toBe(18000)
 })

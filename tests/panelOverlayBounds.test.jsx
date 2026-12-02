@@ -272,8 +272,8 @@ describe('Dashboard duty presentation', () => {
     integration: 'dashboard',
     selectedAgent: key,
     agents: { [key]: {
-      ...baseState().agents.qa, id: key, mawMember: true,
-      maw: { key: 'reviewer-2', role: 'reviewer', duty_facts: { items, recent, total: items.length } },
+      ...baseState().agents.qa, id: key, atwMember: true,
+      atw: { key: 'reviewer-2', role: 'reviewer', duty_facts: { items, recent, total: items.length } },
       bubble: 'Old animation line', inGroupEvent: true, isMoving: true, status: 'working',
       position: { x: 300, y: 250 }, targetPosition: { x: 450, y: 300 },
     } },
@@ -283,7 +283,7 @@ describe('Dashboard duty presentation', () => {
     <AgentCharacter agent={{ id: key, color: '#BA7517' }} />
     <AgentInspector />
   </svg>)
-  const bubbleMarkup = (html) => html.match(/data-maw-duty-bubble="[^"]+"[^>]*>.*?<\/text>/)?.[0]
+  const bubbleMarkup = (html) => html.match(/data-atw-duty-bubble="[^"]+"[^>]*>.*?<\/text>/)?.[0]
   const bubbleLines = (html) => Array.from(
     bubbleMarkup(html)?.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g) ?? [],
     ([, text]) => text,
@@ -322,7 +322,7 @@ describe('Dashboard duty presentation', () => {
 
   it('keeps review failure and received status visible as separate recorded facts', () => {
     fakeState = frame([], { title: 'Review', phase: 'consumed', at: receipt, consumed_at: receipt, verdict: 'fail' }, {
-      mawMeta: { dashboard_history: true },
+      atwMeta: { dashboard_history: true },
       dashboardHistory: { position_ms: 9000 },
     })
     const received = render()
@@ -331,7 +331,7 @@ describe('Dashboard duty presentation', () => {
     expect(received).toContain('Recent result')
     expect(received).toContain('Review failed')
     fakeState = frame([{ title: 'Review', phase: 'assigned', at }], undefined, {
-      mawMeta: { dashboard_history: true },
+      atwMeta: { dashboard_history: true },
       dashboardHistory: { position_ms: 0 },
     })
     const rewind = render()
@@ -341,7 +341,7 @@ describe('Dashboard duty presentation', () => {
   })
 
   it('keeps stale details available while immediately suppressing current bubbles', () => {
-    fakeState = frame([{ title: 'Review plan', phase: 'entered', at }], undefined, { mawMeta: { quality: 'stale' } })
+    fakeState = frame([{ title: 'Review plan', phase: 'entered', at }], undefined, { atwMeta: { quality: 'stale' } })
     const stale = render()
     expect(stale).toContain('Last recorded snapshot · stale')
     expect(stale).toContain('>Current duties</text>')

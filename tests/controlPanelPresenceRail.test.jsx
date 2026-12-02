@@ -165,7 +165,7 @@ describe('ControlPanel — presence rail render contract', () => {
     const agents = Object.fromEntries([1, 2].map((number) => {
       const key = `executor-${number}`
       const id = `${key}~executor`
-      return [id, { id, status: 'working', behavior: 'typing', color: '#1D9E75', maw: { key, role: 'executor' } }]
+      return [id, { id, status: 'working', behavior: 'typing', color: '#1D9E75', atw: { key, role: 'executor' } }]
     }))
     const { html } = await renderControlPanelWithMockStore({
       integration: 'dashboard',

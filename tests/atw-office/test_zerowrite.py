@@ -10,7 +10,7 @@ import os
 import unittest
 
 import fixtures
-from fixtures import maw_office
+from fixtures import atw_office
 from test_lifecycle import CaptureServer
 
 
@@ -30,12 +30,12 @@ class ZeroWriteTest(unittest.TestCase):
     def test_once_run_leaves_the_target_tree_byte_identical(self):
         project = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1, "dev", "in-progress")])
         registry = project / fixtures.RUNTIME_REL / "dashboard-projects.json"
-        registry.write_text(json.dumps({"schema": "maw.dashboard-registry/1", "updated_at": "x", "projects": []}), encoding="utf-8")
+        registry.write_text(json.dumps({"schema": "atw.dashboard-registry/1", "updated_at": "x", "projects": []}), encoding="utf-8")
         before = tree_snapshot(project)
 
         capture = CaptureServer()
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(project), "--office-url", capture.url])
             self.assertEqual(code, 0)
         finally:
             capture.close()
@@ -46,7 +46,7 @@ class ZeroWriteTest(unittest.TestCase):
         project = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1, "dev", "in-progress")])
         capture = CaptureServer()
         try:
-            maw_office.main(["--serve", "--once", "--project-root", str(project), "--office-url", capture.url])
+            atw_office.main(["--serve", "--once", "--project-root", str(project), "--office-url", capture.url])
         finally:
             capture.close()
         for base, dirs, _files in os.walk(project):
@@ -59,7 +59,7 @@ class ZeroWriteTest(unittest.TestCase):
             {"ok": True, "server_epoch": 1, "seq": 1, "consumer_idle_ms": 999_999_999,
              "idle_timeout_reached": True, "duplicate": False})))
         try:
-            code = maw_office.main(["--serve", "--project-root", str(project), "--office-url", capture.url, "--poll-seconds", "1"])
+            code = atw_office.main(["--serve", "--project-root", str(project), "--office-url", capture.url, "--poll-seconds", "1"])
             self.assertEqual(code, 0)
         finally:
             capture.close()

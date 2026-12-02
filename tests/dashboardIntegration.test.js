@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { detectIntegrationConfig, detectProjectMode, getPlatformConfig } from '../src/systems/platformDetect.js'
 import { startDashboardIntegration, validateDashboardEnvelope } from '../src/inference/dashboardIntegration.js'
-import { mawHandoffId, validateDashboardSnapshot } from '../src/inference/dashboardSnapshot.js'
+import { atwHandoffId, validateDashboardSnapshot } from '../src/inference/dashboardSnapshot.js'
 import { ZONE_FLOOR_RECTS } from '../src/systems/movementSystem.js'
 import { useOfficeStore } from '../src/systems/store.js'
 
 function envelope(seq = 1, overrides = {}) {
-  return { server_epoch: 100, seq, snapshot: { schema: 'avo.maw-snapshot/1', sampled_at: 1000,
+  return { server_epoch: 100, seq, snapshot: { schema: 'avo.atw-snapshot/1', sampled_at: 1000,
     workflow: 'develop', quality: 'ok', quality_detail: null, terminal: null,
     members: [{ id: 'member1', role: 'executor', status: 'working', label: 'slice', detail: null,
       round: 1, task_kind: 'dev', verdict: null, terminate: null, stalled: false }], ...overrides } }
@@ -34,25 +34,25 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   entryStorage = mockSessionStorage()
   vi.stubGlobal('sessionStorage', entryStorage)
-  useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null,
+  useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null,
     dashboardSync: null, dashboardRetry: 0, showWorkflow: false, isPaused: false })
 })
 afterEach(() => { cleanup?.(); cleanup = null; vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Dashboard mode and read-only entry points', () => {
-  it('is opt-in, requires both explicit bindings and forces full MAW despite a panel override', () => {
+  it('is opt-in, requires both explicit bindings and forces full ATW despite a panel override', () => {
     expect(detectIntegrationConfig('')).toMatchObject({ integration: null })
     expect(detectIntegrationConfig('?integration=other')).toMatchObject({ integration: null })
     expect(detectIntegrationConfig('?integration=dashboard&project=a')).toMatchObject({ error: 'missing-task' })
     expect(detectIntegrationConfig('?integration=dashboard&task=b')).toMatchObject({ error: 'missing-project' })
     vi.stubGlobal('window', { location: { search: '?integration=dashboard&mode=panel&project=a&task=b' } })
-    expect(detectProjectMode()).toBe('maw')
+    expect(detectProjectMode()).toBe('atw')
     expect(getPlatformConfig('embedded', 'dashboard')).toMatchObject({ showControlPanel: true, animationQuality: 'full' })
     expect(getPlatformConfig('embedded').showControlPanel).toBe(false)
   })
 
   it('guards the mutation actions while preserving display settings and standalone interactions', () => {
-    useOfficeStore.getState().applyMawSnapshot(envelope())
+    useOfficeStore.getState().applyAtwSnapshot(envelope())
     const state = useOfficeStore.getState()
     state.setManualAgentStatus('member1~executor', 'done')
     state.triggerWorkflow()
@@ -93,17 +93,17 @@ describe('Dashboard envelope validation', () => {
   })
 
   it('validates exact-task handoff relations while preserving legacy snapshots', () => {
-    expect(mawHandoffId('submission', 'exec-1', 'rev-1', 'executor-1/task-001.json', 'reviewer-1/task-002.json'))
+    expect(atwHandoffId('submission', 'exec-1', 'rev-1', 'executor-1/task-001.json', 'reviewer-1/task-002.json'))
       .toBe('4534b921036473945a2e397f0428183c')
     const base = {
-      schema: 'avo.maw-snapshot/1', sampled_at: 1000, quality: 'ok', quality_detail: null,
+      schema: 'avo.atw-snapshot/1', sampled_at: 1000, quality: 'ok', quality_detail: null,
       workflow: null, terminal: null, members: [
         { id: 'exec-1', role: 'executor', status: 'awaiting-approval',
           current_task: { seq: 1, round: 1, type: 'dev', source_ref: 'executor-1/task-001.json', ref_task: null } },
         { id: 'rev-1', role: 'reviewer', status: 'planning',
           current_task: { seq: 2, round: 1, type: 'review', source_ref: 'reviewer-1/task-002.json', ref_task: 'executor-1/task-001.json' } },
       ], assignment_state: 'assigned', handoff_state: 'complete',
-      handoffs: [{ id: mawHandoffId('submission', 'exec-1', 'rev-1', 'executor-1/task-001.json', 'reviewer-1/task-002.json'),
+      handoffs: [{ id: atwHandoffId('submission', 'exec-1', 'rev-1', 'executor-1/task-001.json', 'reviewer-1/task-002.json'),
         kind: 'submission', sender_member_id: 'exec-1', recipient_member_id: 'rev-1',
         source_task: 'executor-1/task-001.json', target_task: 'reviewer-1/task-002.json' }],
     }
@@ -118,7 +118,7 @@ describe('Dashboard envelope validation', () => {
       expect(validateDashboardSnapshot({ ...base, execution_state })).toBe(false)
     }
     expect(validateDashboardSnapshot({ ...base, handoffs: [base.handoffs[0], base.handoffs[0]] })).toBe(false)
-    expect(validateDashboardSnapshot({ schema: 'avo.maw-snapshot/1', sampled_at: 1000, quality: 'ok',
+    expect(validateDashboardSnapshot({ schema: 'avo.atw-snapshot/1', sampled_at: 1000, quality: 'ok',
       quality_detail: null, workflow: null, terminal: null, members: [] })).toBe(true)
   })
 })
@@ -129,22 +129,22 @@ describe('Dashboard fixed binding and lifecycle', () => {
       data: envelope(1, { execution_state: 'not-started' }) })))
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
     expect(useOfficeStore.getState().agents['member1~executor'].inGroupEvent).toBe(true)
     cleanup()
 
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     const state = useOfficeStore.getState()
-    expect(state.mawMeta).toMatchObject({ dashboard_opening: 0, dashboard_hydration: 1 })
-    expect(state.agents['member1~executor'].position).toEqual(state.agents['member1~executor'].maw.workSeat)
+    expect(state.atwMeta).toMatchObject({ dashboard_opening: 0, dashboard_hydration: 1 })
+    expect(state.agents['member1~executor'].position).toEqual(state.agents['member1~executor'].atw.workSeat)
     expect(state.agents['member1~executor'].inGroupEvent).toBe(false)
   })
 
   it('marks a complete first pre-start observation before applying its opening snapshot', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ ok: true,
       data: envelope(1, { execution_state: 'not-started' }) })))
-    const applySnapshot = vi.spyOn(useOfficeStore.getState(), 'applyMawSnapshot')
+    const applySnapshot = vi.spyOn(useOfficeStore.getState(), 'applyAtwSnapshot')
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
 
@@ -165,7 +165,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       cleanup()
       cleanup = startDashboardIntegration(useOfficeStore, binding)
       await vi.advanceTimersByTimeAsync(0)
-      expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+      expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
       expect(entryStorage.getItem).toHaveBeenLastCalledWith(entryStorageKey(binding))
       expect(entryStorage.setItem).toHaveBeenLastCalledWith(entryStorageKey(binding), '1')
     }
@@ -175,7 +175,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('sessionStorage', entryStorage)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
     expect(entryStorage.setItem).toHaveBeenCalledExactlyOnceWith(entryStorageKey(), '1')
   })
 
@@ -213,7 +213,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       { id: 'executor-one', role: 'executor', status: 'awaiting-approval', current_task: dev },
       { id: 'reviewer-one', role: 'reviewer', status: 'planning', current_task: review },
     ]
-    const oldSubmission = { id: mawHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
+    const oldSubmission = { id: atwHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
       kind: 'submission', sender_member_id: members[0].id, recipient_member_id: members[1].id,
       source_task: dev.source_ref, target_task: review.source_ref }
     entryStorage = mockSessionStorage([[entryStorageKey(), '1']])
@@ -231,9 +231,9 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(entryStorage.getItem).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2000)
     const state = useOfficeStore.getState()
-    expect(state.mawMeta).toMatchObject({ dashboard_opening: 0, dashboard_hydration: 2 })
-    expect(Object.values(state.agents).every((agent) => agent.position.x === agent.maw.workSeat.x
-      && agent.position.y === agent.maw.workSeat.y && !agent.inGroupEvent)).toBe(true)
+    expect(state.atwMeta).toMatchObject({ dashboard_opening: 0, dashboard_hydration: 2 })
+    expect(Object.values(state.agents).every((agent) => agent.position.x === agent.atw.workSeat.x
+      && agent.position.y === agent.atw.workSeat.y && !agent.inGroupEvent)).toBe(true)
     expect(entryStorage.getItem).toHaveBeenCalledExactlyOnceWith(entryStorageKey())
     expect(entryStorage.setItem).not.toHaveBeenCalled()
   })
@@ -249,7 +249,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(6000)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
     expect(console.warn).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(console.warn.mock.calls)).not.toContain(failure.message)
 
@@ -257,13 +257,13 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(6000)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
     expect(console.warn).toHaveBeenCalledTimes(2)
   })
 
   it('does not use the live entry marker for terminal history playback or replay', async () => {
     const completed = envelope(1, { execution_state: 'started', terminal: 'completed' })
-    const history = { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+    const history = { schema: 'avo.atw-history/1', project: config.project, task: config.task,
       terminal: 'completed', eligible: true, complete: true, warnings: [],
       steps: [{ id: 'completion', kind: 'task-result', label: 'Recorded completion', recorded_at: null,
         source_refs: ['tasks/executor/task-001.json'], snapshot: completed.snapshot }],
@@ -296,10 +296,10 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(8000)
     const agent = useOfficeStore.getState().agents['member1~executor']
-    expect(agent.position).toEqual(agent.maw.workSeat)
+    expect(agent.position).toEqual(agent.atw.workSeat)
     expect(agent).toMatchObject({ inGroupEvent: false, isMoving: false, groupTarget: null })
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(1)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
   })
 
   it('keeps the live scene after a task completes during the same visualization mount', async () => {
@@ -309,7 +309,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     const running = envelope(1, { execution_state: 'started', members })
     const completed = envelope(2, { execution_state: 'started', terminal: 'completed',
       members: members.map((member) => ({ ...member, status: 'done', verdict: 'pass' })) })
-    const history = { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+    const history = { schema: 'avo.atw-history/1', project: config.project, task: config.task,
       terminal: 'completed', eligible: true, complete: true, warnings: [],
       steps: [{ id: 'completion', kind: 'task-result', label: 'Recorded completion', recorded_at: null,
         source_refs: ['tasks/executor/task-001.json'], snapshot: completed.snapshot }],
@@ -341,7 +341,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       const live = useOfficeStore.getState()
       expect(fetchMock.mock.calls.some(([url]) => url.startsWith('/api/visualization/history'))).toBe(false)
       expect(live.dashboardHistory).toMatchObject({ state: 'live' })
-      expect(live.mawMeta).toMatchObject({ terminal: 'completed' })
+      expect(live.atwMeta).toMatchObject({ terminal: 'completed' })
       expect(live.isPaused).toBe(false)
       for (const agent of Object.values(live.agents)) {
         expect(agent.status).toBe('done')
@@ -384,7 +384,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       members: members.map((member) => ({ ...member, status: 'done' })) }
     const completed = envelope(2, { ...finalFacts, role_handoffs: { ...roleHandoffs, events } })
     const recorded = envelope(2, finalFacts).snapshot
-    const history = { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+    const history = { schema: 'avo.atw-history/1', project: config.project, task: config.task,
       terminal: 'completed', eligible: true, complete: true, warnings: [],
       steps: [{ id: 'final', kind: 'final-snapshot', label: 'Recorded completion', recorded_at: null,
         source_refs: ['workflow.json'], snapshot: recorded }], final_snapshot: recorded }
@@ -408,11 +408,11 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     useOfficeStore.setState({ reducedMotion: true })
     const visibleIds = (state = useOfficeStore.getState()) =>
-      [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean).map((event) => event.result_id)
+      [state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean).map((event) => event.result_id)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     try {
       await vi.advanceTimersByTimeAsync(2000)
-      expect(useOfficeStore.getState().mawMeta.terminal).toBe('completed')
+      expect(useOfficeStore.getState().atwMeta.terminal).toBe('completed')
       expect(useOfficeStore.getState().dashboardHistory.state).toBe('live')
       // This older result would not appear in the three most recent facts.
       expect(visibleIds()).toContain(events[0].result_id)
@@ -434,7 +434,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
         expect(lateNotices).toEqual([])
         if (transition === 'history playback') {
           expect(useOfficeStore.getState().dashboardHistory.state).toBe('ended')
-          expect(useOfficeStore.getState().mawMeta.dashboard_history).toBe(true)
+          expect(useOfficeStore.getState().atwMeta.dashboard_history).toBe(true)
         } else {
           expect(Object.keys(useOfficeStore.getState().agents)).toEqual(['replacement-member~executor'])
           expect(useOfficeStore.getState().dashboardHistory.state).toBe('live')
@@ -452,7 +452,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     ['an invalid snapshot', reply({ ok: true, data: envelope(1, { schema: 'invalid' }) })],
   ])('does not consume terminal autoplay eligibility after %s', async (_label, firstResponse) => {
     const completed = envelope(2, { execution_state: 'started', terminal: 'completed' })
-    const history = { schema: 'avo.maw-history/1', project: config.project, task: config.task,
+    const history = { schema: 'avo.atw-history/1', project: config.project, task: config.task,
       terminal: 'completed', eligible: true, complete: true, warnings: [],
       steps: [{ id: 'completion', kind: 'task-result', label: 'Recorded completion', recorded_at: null,
         source_refs: ['tasks/executor/task-001.json'], snapshot: completed.snapshot }],
@@ -480,10 +480,10 @@ describe('Dashboard fixed binding and lifecycle', () => {
       { id: 'executor-one', role: 'executor', status: 'awaiting-approval', current_task: dev },
       { id: 'reviewer-one', role: 'reviewer', status: 'planning', current_task: review },
     ]
-    const oldSubmission = { id: mawHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
+    const oldSubmission = { id: atwHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
       kind: 'submission', sender_member_id: members[0].id, recipient_member_id: members[1].id,
       source_task: dev.source_ref, target_task: review.source_ref }
-    const newResult = { id: mawHandoffId('review-result', members[1].id, members[0].id, review.source_ref, dev.source_ref),
+    const newResult = { id: atwHandoffId('review-result', members[1].id, members[0].id, review.source_ref, dev.source_ref),
       kind: 'review-result', sender_member_id: members[1].id, recipient_member_id: members[0].id,
       source_task: review.source_ref, target_task: dev.source_ref }
     const started = { execution_state: 'started', handoff_state: 'complete', members, handoffs: [oldSubmission] }
@@ -496,18 +496,18 @@ describe('Dashboard fixed binding and lifecycle', () => {
       .mockResolvedValue(reply({ ok: true, data: envelope(4, { ...started, handoffs: [oldSubmission, newResult] }) })))
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(1)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(2)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(2)
     for (const agent of Object.values(useOfficeStore.getState().agents)) {
-      expect(agent.position).toEqual(agent.maw.workSeat)
+      expect(agent.position).toEqual(agent.atw.workSeat)
       expect(agent.inGroupEvent).toBe(false)
     }
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(2)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(2)
     expect(Object.values(useOfficeStore.getState().agents).some((a) => a.inGroupEvent)).toBe(false)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(2)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(2)
     expect(Object.values(useOfficeStore.getState().agents).every((a) => a.inGroupEvent)).toBe(true)
   })
 
@@ -527,8 +527,8 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     const first = useOfficeStore.getState().agents
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(0)
     expect(first['manager1~manager'].groupTarget).toEqual({ x: 100, y: 80 })
     // CR-14 R13: shuffled launch slots (identity under the spy) — the manager
     // walks first, the others follow one slot apart
@@ -536,8 +536,8 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(first['member1~executor'].inGroupEvent).toBe(false) // its 600ms slot has not fired
     const routes = new Map()
     for (const agent of Object.values(first)) {
-      routes.set(agent.id, agent.maw.workSeat)
-      expect(agent.position).not.toEqual(agent.maw.workSeat)
+      routes.set(agent.id, agent.atw.workSeat)
+      expect(agent.position).not.toEqual(agent.atw.workSeat)
     }
     useOfficeStore.getState().requestDashboardSync()
     await vi.advanceTimersByTimeAsync(599)
@@ -553,8 +553,8 @@ describe('Dashboard fixed binding and lifecycle', () => {
     for (const agent of Object.values(updated)) expect(agent.groupTarget).toEqual(routes.get(agent.id))
     expect(updated['manager1~manager'].position).toEqual(first['manager1~manager'].position)
     await vi.advanceTimersByTimeAsync(4000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(0)
   })
 
   it('empty, unknown and failed observations do not consume the first determinate entry decision', async () => {
@@ -566,16 +566,16 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(0)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_hydration).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_hydration).toBe(1)
     await vi.advanceTimersByTimeAsync(4001)
     const agent = useOfficeStore.getState().agents['member1~executor']
-    expect(agent.position).not.toEqual(agent.maw.workSeat)
+    expect(agent.position).not.toEqual(agent.atw.workSeat)
     expect(agent.inGroupEvent).toBe(true)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
-    expect(useOfficeStore.getState().mawMeta.dashboard_recovery).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_recovery).toBe(1)
   })
 
   it('moves idle pre-start members to work posts and cancels pending entry on remount', async () => {
@@ -587,16 +587,16 @@ describe('Dashboard fixed binding and lifecycle', () => {
     await vi.advanceTimersByTimeAsync(600)
     const entering = useOfficeStore.getState().agents['member1~executor']
     expect(entering.status).toBe('idle')
-    expect(entering.groupTarget).toEqual(entering.maw.workSeat)
+    expect(entering.groupTarget).toEqual(entering.atw.workSeat)
     cleanup()
     fetchMock.mockResolvedValue(reply({ ok: true, data: envelope(2, { execution_state: 'started', members }) }))
     cleanup = startDashboardIntegration(useOfficeStore, { ...config, task: 'different-task' })
     await vi.advanceTimersByTimeAsync(5000)
     for (const agent of Object.values(useOfficeStore.getState().agents)) {
-      expect(agent.position).toEqual(agent.maw.workSeat)
+      expect(agent.position).toEqual(agent.atw.workSeat)
       expect(agent.inGroupEvent).toBe(false)
     }
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
   })
 
   it('does not reopen from assignment changes, later pre-start claims, terminal or legacy data', async () => {
@@ -607,22 +607,22 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(4000)
     let agent = useOfficeStore.getState().agents['member1~executor']
-    expect(agent.position).toEqual(agent.maw.workSeat)
+    expect(agent.position).toEqual(agent.atw.workSeat)
     expect(agent.inGroupEvent).toBe(false)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
     cleanup()
     fetchMock.mockResolvedValue(reply({ ok: true, data: envelope(3, { execution_state: 'not-started', terminal: 'cancelled' }) }))
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
     cleanup()
     fetchMock.mockResolvedValue(reply({ ok: true, data: envelope(4) }))
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     agent = useOfficeStore.getState().agents['member1~executor']
-    expect(agent.position).toEqual(agent.maw.workSeat)
-    expect(useOfficeStore.getState().mawMeta.execution_state).toBe('unknown')
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(agent.position).toEqual(agent.atw.workSeat)
+    expect(useOfficeStore.getState().atwMeta.execution_state).toBe('unknown')
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
   })
 
   it('preserves a degraded positive start fact while requiring complete negative evidence for opening', async () => {
@@ -632,16 +632,16 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(4000)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
     cleanup()
     fetchMock
       .mockResolvedValueOnce(reply({ ok: true, data: envelope(1, { quality: 'degraded', execution_state: 'not-started' }) }))
       .mockResolvedValue(reply({ ok: true, data: envelope(2, { execution_state: 'not-started' }) }))
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(0)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(0)
     await vi.advanceTimersByTimeAsync(2001)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
   })
 
   it('fetches immediately with encoded fixed selection, single-flights retries, then polls every two seconds', async () => {
@@ -721,7 +721,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
   it('does not fetch or discover another task when configuration is incomplete', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    useOfficeStore.getState().applyMawSnapshot(envelope())
+    useOfficeStore.getState().applyAtwSnapshot(envelope())
     cleanup = startDashboardIntegration(useOfficeStore, { ...config, task: null, error: 'missing-task' })
     expect(fetchMock).not.toHaveBeenCalled()
     expect(useOfficeStore.getState().agents).toEqual({})
@@ -754,7 +754,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     await vi.advanceTimersByTimeAsync(0)
     const lastValidAt = useOfficeStore.getState().dashboardSync.lastValidAt
     await vi.advanceTimersByTimeAsync(4000)
-    expect(useOfficeStore.getState().mawMeta.seq).toBe(5)
+    expect(useOfficeStore.getState().atwMeta.seq).toBe(5)
     expect(useOfficeStore.getState().dashboardSync.lastValidAt).toBe(lastValidAt)
     await vi.advanceTimersByTimeAsync(2000)
     expect(useOfficeStore.getState().agents).toEqual({})
@@ -793,16 +793,16 @@ describe('Dashboard fixed binding and lifecycle', () => {
       .mockResolvedValueOnce(reply({ ok: true, data: envelope(1, {
         quality: 'degraded', quality_detail: 'plan-revision', execution_state: 'unknown',
         assignment_state: 'unknown', handoff_state: 'unavailable', handoffs: [],
-        workflow: 'MAW win-r2 · plan' }) }))
+        workflow: 'ATW win-r2 · plan' }) }))
       .mockResolvedValue(reply({ ok: true, data: envelope(2) }))
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
-    expect(useOfficeStore.getState().mawMeta).toMatchObject({ quality: 'degraded', quality_detail: 'plan-revision' })
+    expect(useOfficeStore.getState().atwMeta).toMatchObject({ quality: 'degraded', quality_detail: 'plan-revision' })
     expect(Object.keys(useOfficeStore.getState().agents).length).toBeGreaterThan(0)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta).toMatchObject({ quality: 'ok', quality_detail: null })
+    expect(useOfficeStore.getState().atwMeta).toMatchObject({ quality: 'ok', quality_detail: null })
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
     expect(Object.keys(useOfficeStore.getState().agents).length).toBeGreaterThan(0)
   })
@@ -818,7 +818,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
-    expect(useOfficeStore.getState().mawMeta).toMatchObject({ terminal: 'cancelled', quality: 'degraded', quality_detail: 'plan-drifted' })
+    expect(useOfficeStore.getState().atwMeta).toMatchObject({ terminal: 'cancelled', quality: 'degraded', quality_detail: 'plan-drifted' })
     expect(Object.values(useOfficeStore.getState().agents)).toHaveLength(1)
     expect(Object.values(useOfficeStore.getState().agents)[0].status).toBe('blocked')
     expect(fetchMock.mock.calls.every(([url]) => String(url).includes('/api/visualization/state?'))).toBe(true)
@@ -836,11 +836,11 @@ describe('Dashboard fixed binding and lifecycle', () => {
       groupTarget: { x: 400, y: 244 }, journeyTarget: { x: 400, y: 244 } } } })
     await vi.advanceTimersByTimeAsync(2000)
     expect(useOfficeStore.getState().dashboardSync).toMatchObject({ state: 'stale', code: 'read-failed' })
-    expect(useOfficeStore.getState().mawMeta.quality).toBe('stale')
+    expect(useOfficeStore.getState().atwMeta.quality).toBe('stale')
     expect(useOfficeStore.getState().agents[id]).toMatchObject({ behavior: 'idle', isMoving: false, inGroupEvent: false, groupTarget: null, journeyTarget: null })
     await vi.advanceTimersByTimeAsync(117999)
     await vi.advanceTimersByTimeAsync(1)
-    expect(useOfficeStore.getState().mawMeta.quality).toBe('stale')
+    expect(useOfficeStore.getState().atwMeta.quality).toBe('stale')
     expect(useOfficeStore.getState().agents[id]).toMatchObject({ behavior: 'idle', isMoving: false, inGroupEvent: false, groupTarget: null, journeyTarget: null })
     expect(useOfficeStore.getState().isPaused).toBe(false)
     fetchMock.mockResolvedValue(reply({ ok: true, data: envelope(2, { members: [{ ...envelope().snapshot.members[0], status: 'done' }] }) }))
@@ -865,7 +865,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     old.resolve(reply({ ok: true, data: envelope(100) }))
     await vi.advanceTimersByTimeAsync(0)
     expect(Object.keys(useOfficeStore.getState().agents)).toEqual(['other~executor'])
-    expect(useOfficeStore.getState().mawMeta.seq).toBe(3)
+    expect(useOfficeStore.getState().atwMeta.seq).toBe(3)
     expect(fetchMock.mock.calls[1][0]).toContain('task=replacement')
   })
 
@@ -878,10 +878,10 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(useOfficeStore.getState().mawMeta).toMatchObject({ server_epoch: 101, seq: 1, workflow: 'develop' })
+    expect(useOfficeStore.getState().atwMeta).toMatchObject({ server_epoch: 101, seq: 1, workflow: 'develop' })
     const lastValidAt = useOfficeStore.getState().dashboardSync.lastValidAt
     await vi.advanceTimersByTimeAsync(4000)
-    expect(useOfficeStore.getState().mawMeta).toMatchObject({ server_epoch: 101, seq: 1, workflow: 'develop' })
+    expect(useOfficeStore.getState().atwMeta).toMatchObject({ server_epoch: 101, seq: 1, workflow: 'develop' })
     expect(useOfficeStore.getState().dashboardSync.lastValidAt).toBe(lastValidAt)
   })
 
@@ -919,7 +919,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
     expect(useOfficeStore.getState().dashboardSync.state).toBe('stale')
     await vi.advanceTimersByTimeAsync(2000)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('synced')
-    expect(useOfficeStore.getState().mawMeta.dashboard_recovery).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_recovery).toBe(1)
     expect(useOfficeStore.getState().agents['manager~manager'].inGroupEvent).toBe(false)
     expect(useOfficeStore.getState().agents['member1~executor']).toMatchObject({ status: 'awaiting-approval', inGroupEvent: false })
   })
@@ -932,7 +932,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       { id: 'disconnect-executor', role: 'executor', status: 'working', current_task: dev },
       { id: 'disconnect-reviewer', role: 'reviewer', status: 'planning', current_task: review },
     ]
-    const edge = { id: mawHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
+    const edge = { id: atwHandoffId('submission', members[0].id, members[1].id, dev.source_ref, review.source_ref),
       kind: 'submission', sender_member_id: members[0].id, recipient_member_id: members[1].id,
       source_task: dev.source_ref, target_task: review.source_ref }
     const facts = { execution_state: 'started', handoff_state: 'complete', members, handoffs: [edge] }
@@ -952,7 +952,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
       expect(Object.values(useOfficeStore.getState().agents).every((a) => a.behavior === 'chat')).toBe(true)
     }
     const taskFacts = () => Object.values(useOfficeStore.getState().agents)
-      .map((a) => ({ id: a.id, status: a.status, current_task: a.maw.current_task }))
+      .map((a) => ({ id: a.id, status: a.status, current_task: a.atw.current_task }))
     const originalFacts = taskFacts()
     const releasedClaims = vi.spyOn(useOfficeStore.getState(), 'releaseAgentDoorClaims')
     try {
@@ -964,7 +964,7 @@ describe('Dashboard fixed binding and lifecycle', () => {
         expect(releasedClaims).toHaveBeenCalledWith(agent.id)
       }
       expect(taskFacts()).toEqual(originalFacts)
-      expect(useOfficeStore.getState().mawMeta).toMatchObject({ quality: 'stale', handoffs: [edge] })
+      expect(useOfficeStore.getState().atwMeta).toMatchObject({ quality: 'stale', handoffs: [edge] })
       await vi.advanceTimersByTimeAsync(10_000)
       expect(taskFacts()).toEqual(originalFacts)
       expect(Object.values(useOfficeStore.getState().agents).every((a) => !a.inGroupEvent && a.behavior !== 'chat')).toBe(true)
@@ -988,21 +988,21 @@ describe('Dashboard fixed binding and lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
-    expect(useOfficeStore.getState().mawMeta.dashboard_opening).toBe(1)
+    expect(useOfficeStore.getState().atwMeta.dashboard_opening).toBe(1)
     expect(useOfficeStore.getState().agents['member1~executor'].inGroupEvent).toBe(true)
     await vi.advanceTimersByTimeAsync(2000)
     expect(useOfficeStore.getState().dashboardSync.state).toBe('stale')
     await vi.advanceTimersByTimeAsync(7000)
     const current = useOfficeStore.getState()
     expect(current.dashboardSync.state).toBe('synced')
-    expect(current.mawMeta.dashboard_opening).toBe(1)
+    expect(current.atwMeta.dashboard_opening).toBe(1)
     expect(current.agents['member1~executor']).toMatchObject({ status: 'idle',
-      position: current.agents['member1~executor'].maw.workSeat, inGroupEvent: false, groupTarget: null })
+      position: current.agents['member1~executor'].atw.workSeat, inGroupEvent: false, groupTarget: null })
   })
 
   it.each([404, 410])('clears removed projects with the backend project-not-registered code (HTTP %s)', async (status) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ ok: false, error: { code: 'project-not-registered' } }, status)))
-    useOfficeStore.getState().applyMawSnapshot(envelope())
+    useOfficeStore.getState().applyAtwSnapshot(envelope())
     cleanup = startDashboardIntegration(useOfficeStore, config)
     await vi.advanceTimersByTimeAsync(0)
     expect(useOfficeStore.getState().agents).toEqual({})

@@ -6,14 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // exercise the component's actual handlers with a small, DOM-free hook runner.
 const env = vi.hoisted(() => ({
   enabled: false, reducedMotion: false, externalStatus: {}, agents: {},
-  mode: 'agentcortex', integration: null, mawMeta: null,
+  mode: 'agentcortex', integration: null, atwMeta: null,
   slots: [], index: 0, effects: [], cleanups: [],
 }))
 vi.mock('../src/components/useCozyInteractions.js', () => ({ useCozyInteractions: () => env.enabled }))
 vi.mock('../src/systems/store.js', () => ({ useOfficeStore: (select) => select({
   reducedMotion: env.reducedMotion,
   officePet: true, mood: 'normal', externalStatus: env.externalStatus,
-  agents: env.agents, mode: env.mode, integration: env.integration, mawMeta: env.mawMeta,
+  agents: env.agents, mode: env.mode, integration: env.integration, atwMeta: env.atwMeta,
   activeEvent: null, sceneScale: 1, petType: 'cat',
 }) }))
 vi.mock('react', async (original) => {
@@ -63,7 +63,7 @@ const officePet = () => {
 beforeEach(() => {
   env.cleanups.forEach((fn) => fn?.())
   env.enabled = false; env.reducedMotion = false; env.externalStatus = {}; env.slots = []; env.cleanups = []; env.effects = []
-  env.agents = {}; env.mode = 'agentcortex'; env.integration = null; env.mawMeta = null
+  env.agents = {}; env.mode = 'agentcortex'; env.integration = null; env.atwMeta = null
   vi.useRealTimers()
 })
 
@@ -154,10 +154,10 @@ describe('type-specific pet acknowledgement', () => {
     officePet().props.onClick()
     expect(markup(officePet())).not.toContain('data-cozy-pet-reaction')
   })
-  it.each(['blocked', 'awaiting-approval'])('live MAW %s preempts the heart and enhanced reaction', (status) => {
+  it.each(['blocked', 'awaiting-approval'])('live ATW %s preempts the heart and enhanced reaction', (status) => {
     vi.useFakeTimers()
-    Object.assign(env, { enabled: true, reducedMotion: true, mode: 'maw', integration: 'dashboard' })
-    env.agents = { 'task~executor': { mawMember: true, status: 'working', position: { x: 340, y: 364 } } }
+    Object.assign(env, { enabled: true, reducedMotion: true, mode: 'atw', integration: 'dashboard' })
+    env.agents = { 'task~executor': { atwMember: true, status: 'working', position: { x: 340, y: 364 } } }
     officePet().props.onClick()
     expect(markup(officePet())).toContain('data-cozy-pet-reaction="cat"')
 
@@ -169,10 +169,10 @@ describe('type-specific pet acknowledgement', () => {
     officePet().props.onClick()
     expect(markup(officePet())).not.toMatch(/♥|data-cozy-pet-reaction/)
   })
-  it('does not turn recorded MAW blockers into interactive pet behavior', () => {
+  it('does not turn recorded ATW blockers into interactive pet behavior', () => {
     vi.useFakeTimers()
-    Object.assign(env, { enabled: true, mode: 'maw', integration: 'dashboard', mawMeta: { dashboard_history: true } })
-    env.agents = { 'task~executor': { mawMember: true, status: 'blocked', position: { x: 340, y: 364 } } }
+    Object.assign(env, { enabled: true, mode: 'atw', integration: 'dashboard', atwMeta: { dashboard_history: true } })
+    env.agents = { 'task~executor': { atwMember: true, status: 'blocked', position: { x: 340, y: 364 } } }
     const historical = officePet()
     expect(historical.props['data-office-pet']).toBe(PET_MODES.WANDER)
     expect(historical.props.onClick).toBeUndefined()

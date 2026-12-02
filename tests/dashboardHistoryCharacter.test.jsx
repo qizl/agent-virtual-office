@@ -15,11 +15,11 @@ vi.mock('../src/components/CharacterBody.jsx', async (original) => ({
 }))
 import AgentCharacter from '../src/components/AgentCharacter.jsx'
 import BehaviorBubble from '../src/components/BehaviorBubble.jsx'
-import { MANAGER_GATE, MAW_DESK_WORK_SEATS, workSeatFor } from '../src/systems/mawChoreography.js'
+import { MANAGER_GATE, ATW_DESK_WORK_SEATS, workSeatFor } from '../src/systems/atwChoreography.js'
 
 beforeEach(() => {
   harness.appearance = 'classic'
-  harness.state = { integration: 'dashboard', mawMeta: { dashboard_history: true }, reducedMotion: false,
+  harness.state = { integration: 'dashboard', atwMeta: { dashboard_history: true }, reducedMotion: false,
     helpers: [], externalStatus: {}, recurringFailureLog: {}, reluctant: {}, effort: 'normal', sceneScale: 1,
     sceneBounds: { minX: 0, minY: 0, w: 800, h: 560 }, dashboardHistory: { state: 'paused' },
     agents: { 'dev~executor': { id: 'dev~executor', status: 'awaiting-approval', behavior: 'await-approval',
@@ -61,14 +61,14 @@ describe('Controlled historical character', () => {
   })
 })
 
-describe('MAW workstation seating', () => {
+describe('ATW workstation seating', () => {
   const agentId = 'dev~executor'
   const workSeat = { x: 520, y: 244 }
 
   beforeEach(() => {
     const agent = harness.state.agents[agentId]
-    agent.mawMember = true
-    agent.maw = { role: 'executor', workSeat }
+    agent.atwMember = true
+    agent.atw = { role: 'executor', workSeat }
     agent.status = 'working'
     agent.behavior = 'typing'
     agent.position = workSeat
@@ -78,8 +78,8 @@ describe('MAW workstation seating', () => {
     })
   })
 
-  it('seats a live member resting at the physical chair bound to its MAW role', () => {
-    harness.state.mawMeta.dashboard_history = false
+  it('seats a live member resting at the physical chair bound to its ATW role', () => {
+    harness.state.atwMeta.dashboard_history = false
     expect(render().includes('data-chair-back="classic"')).toBe(true)
     harness.state.agents[agentId].inGroupEvent = true
     expect(render()).not.toContain('data-seated')
@@ -116,9 +116,9 @@ describe('MAW workstation seating', () => {
   it('never treats overflow or the gate booth as a physical desk chair', () => {
     const agent = harness.state.agents[agentId]
     const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
-    const overflow = workSeatFor('executor', MAW_DESK_WORK_SEATS.length)
+    const overflow = workSeatFor('executor', ATW_DESK_WORK_SEATS.length)
     for (const seat of [overflow, MANAGER_GATE]) {
-      agent.maw.workSeat = seat
+      agent.atw.workSeat = seat
       presentation.position = seat
       expect(render()).not.toContain('data-seated')
     }
@@ -130,11 +130,11 @@ describe('MAW workstation seating', () => {
   })
 
   it('does not present work seating for an expired live snapshot', () => {
-    harness.state.mawMeta = { dashboard_history: false, quality: 'stale' }
+    harness.state.atwMeta = { dashboard_history: false, quality: 'stale' }
     expect(render()).not.toContain('data-seated')
   })
 
-  it('uses the reviewed Pixel back view and replay walk pose for a MAW executor', () => {
+  it('uses the reviewed Pixel back view and replay walk pose for an ATW executor', () => {
     harness.appearance = 'pixel'
     const presentation = harness.state.dashboardHistoryPresentation.agents[agentId]
     const seated = render()

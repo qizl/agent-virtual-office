@@ -1,11 +1,11 @@
 // Recorded facts and illustrative motion stay separate. This module has no clock,
 // store writes, live queues or inferred activity; its caller owns elapsed display time.
 import { calculateJourney, calcFacing } from '../systems/movementSystem.js'
-import { clampToVisible, mawLaunchDelays, MAW_ROLE_WORK_BEHAVIOR } from '../systems/mawChoreography.js'
-import { handoffApproachPoint, roleHandoffMeetingPoints } from '../systems/mawHandoff.js'
+import { clampToVisible, atwLaunchDelays, ATW_ROLE_WORK_BEHAVIOR } from '../systems/atwChoreography.js'
+import { handoffApproachPoint, roleHandoffMeetingPoints } from '../systems/atwHandoff.js'
 import { DOOR_RETRY_MS, WALK_FRAME_INTERVAL, WALK_SPEED } from '../systems/constants.js'
 import { makeMulberry32 } from '../systems/rng.js'
-import { normalizeDashboardSnapshot, recordedTimeMicros, validateMawHandoff, validateRoleHandoff } from './dashboardSnapshot.js'
+import { normalizeDashboardSnapshot, recordedTimeMicros, validateAtwHandoff, validateRoleHandoff } from './dashboardSnapshot.js'
 
 export const HISTORY_ACTIVITIES = ['ready', 'publication', 'work', 'delivery', 'result', 'rework', 'coordination', 'terminal']
 const TASK_TYPES = ['dev', 'plan-review', 'review', 'aggregate-review']
@@ -60,7 +60,7 @@ export function historyCue(step) {
   if (cue.activity === 'terminal' && !step.snapshot?.terminal) return null
   if (cue.handoff !== undefined) {
     const handoff = cue.handoff
-    if (!validateMawHandoff(handoff, step.snapshot?.members || [])) return null
+    if (!validateAtwHandoff(handoff, step.snapshot?.members || [])) return null
     if ((handoff.kind === 'submission'
       && !((actor?.id === handoff.sender_member_id && cue.activity === 'delivery' && task?.source_ref === handoff.source_task)
         || (actor?.id === handoff.recipient_member_id && cue.activity === 'publication' && task?.source_ref === handoff.target_task)))
@@ -103,11 +103,11 @@ function historyRoleHandoff(step, cue, seen) {
 
 function gesture(cue, agent) {
   if (!cue) return { behavior: 'idle', expression: 'normal' }
-  const verdict = agent.maw?.verdict
+  const verdict = agent.atw?.verdict
   switch (cue.activity) {
     case 'ready': return { behavior: 'thumbs-up', expression: 'happy' }
     case 'publication': return { behavior: 'reading-screen', expression: 'normal' }
-    case 'work': return { behavior: MAW_ROLE_WORK_BEHAVIOR[agent.maw?.role] || 'typing', expression: 'focused' }
+    case 'work': return { behavior: ATW_ROLE_WORK_BEHAVIOR[agent.atw?.role] || 'typing', expression: 'focused' }
     case 'delivery': return { behavior: 'pass-document', expression: 'normal' }
     case 'result': return { behavior: verdict === 'fail' ? 'scratch-head' : 'thumbs-up', expression: verdict === 'fail' ? 'confused' : 'happy' }
     case 'rework': return { behavior: 'writing-notes', expression: 'normal' }
@@ -169,7 +169,7 @@ function scheduleOpening(entries, stepId) {
   const roster = Object.keys(entries).sort()
   const seed = [...[stepId, ...roster].join('|')].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0)
   const random = makeMulberry32(seed)
-  const departures = mawLaunchDelays(roster.length, random)
+  const departures = atwLaunchDelays(roster.length, random)
   const order = roster.map((id, index) => [id, departures[index]]).sort((a, b) => a[1] - b[1])
   const doorAvailable = new Map()
   for (const [id, departure] of order) {
@@ -234,7 +234,7 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page
     && normalizeDashboardSnapshot(step.snapshot).members.some((member) => member.role === 'manager' && member.duty_facts))
   const arrived = new Set(page?.arrived)
   for (const [id, agent] of Object.entries(agents)) {
-    if (arrived.has(agent.maw?.key) && point(agent.maw?.workSeat)) positions[id] = { ...agent.maw.workSeat }
+    if (arrived.has(agent.atw?.key) && point(agent.atw?.workSeat)) positions[id] = { ...agent.atw.workSeat }
   }
   let duration_ms = 0
   let workflowStarted = false
@@ -261,12 +261,12 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page
       ? (roleHandoff.consumed_at === undefined ? roleHandoff.sender_member_id : roleHandoff.recipient_member_id)
       : cue?.actor_member_id
     for (const [id, agent] of Object.entries(agents)) {
-      const member = members.get(agent.maw?.key)
-      if (!agent.mawMember || !member) continue
+      const member = members.get(agent.atw?.key)
+      if (!agent.atwMember || !member) continue
       const from = point(positions[id]) ? positions[id] : agent.position
       const hasArrived = hasRecordedDuties ? arrived.has(member.id) : workflowStarted
       const base = hasArrived && !step.snapshot?.terminal
-        ? (agent.maw?.workSeat || agent.position) : (agent.maw?.restSeat || agent.position)
+        ? (agent.atw?.workSeat || agent.position) : (agent.atw?.restSeat || agent.position)
       const active = actor === member.id
       const working = member.duty_facts?.items.some((fact) => fact.phase === 'entered')
       const motionCue = working && (!active || cue?.activity === 'coordination') ? { activity: 'work' }
@@ -274,12 +274,12 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page
       entries[id] = { from: { ...from }, base: { ...base }, active, sideFacing: sideFacings[id] || 'right',
         related: roleHandoff ? !active && [roleHandoff.sender_member_id, roleHandoff.recipient_member_id].includes(member.id)
           : cue?.related_member_ids.includes(member.id) || false,
-        gesture: gesture(motionCue, { ...agent, maw: { ...agent.maw, verdict: member.verdict } }),
+        gesture: gesture(motionCue, { ...agent, atw: { ...agent.atw, verdict: member.verdict } }),
         segments: [segment(from, base)] }
     }
     if (opensWorkflow) {
       const openingEntries = hasRecordedDuties
-        ? Object.fromEntries(Object.entries(entries).filter(([id]) => firstArrivals.has(agents[id].maw.key)))
+        ? Object.fromEntries(Object.entries(entries).filter(([id]) => firstArrivals.has(agents[id].atw.key)))
         : entries
       scheduleOpening(openingEntries, step.id)
     }
@@ -293,9 +293,9 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page
       duration_ms: Math.max(4000, ...Object.values(entries).map((entry) => entry.segments[0].end_ms)), handoff: null }
     if (step.cue?.handoff && !cue) warnings.add('history-animation-incomplete')
     if (approachEvent) {
-      const sender = Object.keys(entries).find((id) => agents[id].maw.key === approachEvent.sender_member_id)
-      const recipient = Object.keys(entries).find((id) => agents[id].maw.key === approachEvent.recipient_member_id)
-      const receiverSeat = agents[recipient]?.maw?.workSeat
+      const sender = Object.keys(entries).find((id) => agents[id].atw.key === approachEvent.sender_member_id)
+      const recipient = Object.keys(entries).find((id) => agents[id].atw.key === approachEvent.recipient_member_id)
+      const receiverSeat = agents[recipient]?.atw?.workSeat
       const points = roleHandoff ? roleHandoffMeetingPoints(receiverSeat)
         : { sender: handoffApproachPoint(receiverSeat), recipient: receiverSeat }
       const approach = points?.sender
@@ -345,8 +345,8 @@ export function prepareHistoryTimeline(steps, agents, finalSnapshot = null, page
       let terminal_end_ms = terminal_start_ms
       const finalMembers = new Map((finalSnapshot.members || []).map((member) => [member.id, member]))
       for (const [id, entry] of Object.entries(entries)) {
-        if (!finalMembers.has(agents[id].maw.key)) continue
-        const target = agents[id].maw?.restSeat || agents[id].position
+        if (!finalMembers.has(agents[id].atw.key)) continue
+        const target = agents[id].atw?.restSeat || agents[id].position
         const lastTarget = entry.segments.at(-1)?.path.at(-1) || entry.base
         const returnHome = segment(lastTarget, target, terminal_start_ms)
         entry.segments.push(returnHome)
@@ -433,14 +433,14 @@ export function buildHistoryPresentation(step, agents, previous = {}, context = 
   const entries = {}
   const elapsed = Math.min(4000, Math.max(0, context.position_ms - context.index * 4000)) || 0
   for (const [id, agent] of Object.entries(agents)) {
-    if (!agent.mawMember) continue
-    const active = cue?.actor_member_id === agent.maw?.key
-    const related = cue?.related_member_ids.includes(agent.maw?.key) || false
+    if (!agent.atwMember) continue
+    const active = cue?.actor_member_id === agent.atw?.key
+    const related = cue?.related_member_ids.includes(agent.atw?.key) || false
     const from = point(previous[id]) ? previous[id] : agent.position
     // Natural end holds the exact last visible coordinates, including legacy histories
     // without an explicit final milestone. It must never snap into a newly built seat.
     const base = context.reason === 'end' ? from
-      : cue && cue.activity !== 'terminal' && point(agent.maw?.workSeat) ? agent.maw.workSeat : agent.position
+      : cue && cue.activity !== 'terminal' && point(agent.atw?.workSeat) ? agent.atw.workSeat : agent.position
     const seekTarget = actionPosition(base, cue, elapsed, active)
     entries[id] = { from, base, active, related, gesture: gesture(active ? cue : null, agent),
       path: route(from, base), seekPath: context.reason === 'seek' ? route(from, seekTarget) : null }

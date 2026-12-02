@@ -49,17 +49,17 @@ export default function AgentInspector() {
   const agent = useOfficeStore((s) => s.selectedAgent ? s.agents[s.selectedAgent] : null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const stale = useOfficeStore((s) => s.integration === 'dashboard'
-    && (s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale)))
-  const replay = useOfficeStore((s) => Boolean(s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history))
-  const replayDuties = useOfficeStore((s) => replay ? s.mawMeta?.duty_list : null)
+    && (s.atwMeta?.quality === 'stale' || Boolean(s.atwMeta?.stale)))
+  const replay = useOfficeStore((s) => Boolean(s.selectedAgent && s.integration === 'dashboard' && s.atwMeta?.dashboard_history))
+  const replayDuties = useOfficeStore((s) => replay ? s.atwMeta?.duty_list : null)
   const revision = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && !replay
-    ? s.mawMeta?.duty_revision ?? s.mawMeta?.seq ?? null : null)
+    ? s.atwMeta?.duty_revision ?? s.atwMeta?.seq ?? null : null)
   const binding = useMemo(() => detectIntegrationConfig(), [])
-  const memberId = dashboard ? agent?.maw?.key : null
+  const memberId = dashboard ? agent?.atw?.key : null
   const pagedFrame = replay && replayDuties?.revision ? replayDuties : null
   const usePaging = Boolean(memberId) && !stale && (!replay || Boolean(pagedFrame))
   const paging = useDashboardActivity(binding, usePaging, pagedFrame?.revision ?? revision, pagedFrame, pagedFrame ? memberId : null)
-  const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.mawMeta?.dashboard_history
+  const historyPosition = useOfficeStore((s) => s.selectedAgent && s.integration === 'dashboard' && s.atwMeta?.dashboard_history
     ? s.dashboardHistoryPresentation?.agents?.[s.selectedAgent]?.position : undefined)
   const ext = useOfficeStore((s) => s.selectedAgent ? s.externalStatus[s.selectedAgent] : null)
   // Gate the high-churn subscriptions on selectedAgent. activityLog is reassigned on every
@@ -118,7 +118,7 @@ export default function AgentInspector() {
     return buildAgentInspectorMeta(dailyDoneLedger, selectedAgent, mood, activeWorkflow)
   }, [activeWorkflow, dailyDoneLedger, mood, selectedAgent])
   const dutyHistory = replay && !pagedFrame ? replayDuties : paging.page
-  const dutyFacts = dashboard ? agent?.maw?.duty_facts : null
+  const dutyFacts = dashboard ? agent?.atw?.duty_facts : null
   const currentIds = useMemo(() => new Set(dutyFacts?.items.map((item) => item.id)), [dutyFacts])
   const roleResults = useMemo(() => dutyHistory?.rows.filter((row) => row.actor_member_id === memberId
     && RESULT_PHASES.has(row.status) && !currentIds.has(row.id)) ?? [], [dutyHistory, memberId, currentIds])
@@ -141,7 +141,7 @@ export default function AgentInspector() {
 
   if (!selectedAgent || !agent) return null
 
-  const name = charName(selectedAgent, dashboard ? agent.maw : null)
+  const name = charName(selectedAgent, dashboard ? agent.atw : null)
   const status = agent.status || 'idle'
   const statusLabel = t(`statusLabels.${status}`, status)
   // AVO-169: inline "how long" for the actionable waiting states (honest, real changedAt, ≥30s only).
@@ -186,7 +186,7 @@ export default function AgentInspector() {
   if (!dutyFacts && activityRows > 0) {
     contentBottomY = activityStartY + (activityRows - 1) * 13
   }
-  const isManager = agent.maw?.role === 'manager'
+  const isManager = agent.atw?.role === 'manager'
   const dutyStartY = contentBottomY + 17
   const currentHeadingY = dutyStartY + (stale ? 12 : 0)
   const currentListY = currentHeadingY + 3
@@ -324,18 +324,18 @@ export default function AgentInspector() {
           </g>
         )}
         {(dutyFacts || stale) && (
-          <g data-maw-duty-summary="">
+          <g data-atw-duty-summary="">
             <line x1={10} y1={dutyStartY - 11} x2={W - 10} y2={dutyStartY - 11}
               stroke={CARD.line} strokeWidth="1" vectorEffect="non-scaling-stroke" />
             {stale && <text x={10} y={dutyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fill={CARD.mutedInk}>
-              {t('maw.staleInspector', 'Last recorded snapshot · stale')}
+              {t('atw.staleInspector', 'Last recorded snapshot · stale')}
             </text>}
             {dutyFacts && <text x={10} y={currentHeadingY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
-              {isManager ? `${t('maw.pendingDuties')} (${dutyFacts.total})` : t('maw.currentDuties')}
+              {isManager ? `${t('atw.pendingDuties')} (${dutyFacts.total})` : t('atw.currentDuties')}
             </text>}
             {currentHeight > 0 && (
               <foreignObject x={10} y={currentListY} width={W - 20} height={currentHeight}>
-                <div className="maw-role-duty-list overflow-hidden" style={DUTY_LIST_STYLE}>
+                <div className="atw-role-duty-list overflow-hidden" style={DUTY_LIST_STYLE}>
                   {dutyFacts.items.map((item, index) => {
                     const title = item.title?.trim() || (item.id && dutyHistory?.rows.find((row) => row.id === item.id)?.work_title)
                     const row = { ...item, work_title: title, status: item.phase }
@@ -347,14 +347,14 @@ export default function AgentInspector() {
           </g>
         )}
         {showDutyHistory && (
-          <g data-maw-duty-history="">
+          <g data-atw-duty-history="">
             <text x={10} y={historyStartY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
-              {t('maw.recentResult', 'Recent result')}
+              {t('atw.recentResult', 'Recent result')}
             </text>
             <HistoryViewport x={10} y={historyContentY} width={W - 20} height={historyHeight}>
               <div key={`${selectedAgent}:${pagedFrame?.step ?? ''}`} id={historyRegionId}
-                role="region" tabIndex={0} aria-label={t('maw.recentResult', 'Recent result')}
-                className="maw-role-duty-list maw-role-history-scroll h-full overflow-y-auto overscroll-contain"
+                role="region" tabIndex={0} aria-label={t('atw.recentResult', 'Recent result')}
+                className="atw-role-duty-list atw-role-history-scroll h-full overflow-y-auto overscroll-contain"
                 style={DUTY_LIST_STYLE}
                 onScroll={(event) => {
                   hideTitle()
@@ -367,8 +367,8 @@ export default function AgentInspector() {
                   <DutyRow row={fallbackResult} history onTitleEnter={showTitle} onTitleLeave={hideTitle} />
                 ) : (
                   <div className="py-1" style={{ color: CARD.mutedInk }}>
-                    {t(historyLoading ? 'activityFeed.loading' : loadOlder ? 'maw.recentResultMore'
-                      : dutyHistory?.coverage === 'complete' ? 'maw.recentResultEmpty' : 'activityFeed.dashboardUnavailable')}
+                    {t(historyLoading ? 'activityFeed.loading' : loadOlder ? 'atw.recentResultMore'
+                      : dutyHistory?.coverage === 'complete' ? 'atw.recentResultEmpty' : 'activityFeed.dashboardUnavailable')}
                   </div>
                 )}
                 {(loadOlder || retryHistory) && (
@@ -421,7 +421,7 @@ function HistoryViewport({ x, y, width, height, children }) {
   if (typeof document === 'undefined') return <foreignObject x={x} y={y} width={width} height={height}>{children}</foreignObject>
   return (
     <>
-      <g ref={anchor} data-maw-duty-history-anchor="" transform={`translate(${x}, ${y})`} aria-hidden="true" />
+      <g ref={anchor} data-atw-duty-history-anchor="" transform={`translate(${x}, ${y})`} aria-hidden="true" />
       {createPortal(
         <div ref={overlay} className="fixed top-0 left-0 z-40 origin-top-left overflow-hidden"
           style={{ width, height, visibility: 'hidden' }}>
@@ -434,21 +434,21 @@ function HistoryViewport({ x, y, width, height, children }) {
 }
 
 function DutyRow({ row, history = false, onTitleEnter, onTitleLeave }) {
-  const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `maw.dutyPhase.${row.status}`
+  const phaseKey = ['superseded', 'skipped'].includes(row.status) ? `activityFeed.${row.status}` : `atw.dutyPhase.${row.status}`
   const status = [{ key: phaseKey, tone: row.status }]
   if (row.verdict && (!history || row.status === 'consumed')) {
-    status.push({ key: `maw.reviewVerdict.${row.verdict}`, tone: row.verdict === 'fail' ? 'blocked' : 'consumed' })
+    status.push({ key: `atw.reviewVerdict.${row.verdict}`, tone: row.verdict === 'fail' ? 'blocked' : 'consumed' })
   }
-  if (row.consumed_at && row.status !== 'consumed') status.push({ key: 'maw.dutyPhase.consumed', tone: 'consumed' })
+  if (row.consumed_at && row.status !== 'consumed') status.push({ key: 'atw.dutyPhase.consumed', tone: 'consumed' })
   const title = clipboardDutyTitle(row.seq, row.work_title)
   return (
-    <div data-maw-duty-history-row={history ? row.status : undefined} data-maw-duty-row={history ? undefined : 'title'}
-      data-maw-duty-id={row.id} data-maw-duty-seq={row.seq}
+    <div data-atw-duty-history-row={history ? row.status : undefined} data-atw-duty-row={history ? undefined : 'title'}
+      data-atw-duty-id={row.id} data-atw-duty-seq={row.seq}
       className="flex min-w-0 items-center gap-1 border-b last:border-0"
       style={{ height: DUTY_ROW_HEIGHT, borderColor: CARD.line }}>
-      <div className="min-w-0 flex-1 truncate font-semibold" data-maw-duty-title=""
+      <div className="min-w-0 flex-1 truncate font-semibold" data-atw-duty-title=""
         onPointerEnter={onTitleEnter} onPointerLeave={onTitleLeave}>{title}</div>
-      <div className="max-w-[62%] shrink-0 truncate text-right" data-maw-duty-status=""
+      <div className="max-w-[62%] shrink-0 truncate text-right" data-atw-duty-status=""
         style={{ color: CARD.mutedInk, fontSize: DUTY_STATUS_FONT_SIZE }}>
         {status.map(({ key, tone }, index) => (
           <React.Fragment key={key}>

@@ -32,14 +32,14 @@ function render(dutyFacts, history = false, sceneScale = 1) {
   state = {
     integration: 'dashboard', selectedAgent: key, sceneScale, activityLog: [], externalStatus: {}, dailyDoneLedger: {},
     agents: { [key]: { id: key, status: 'working', position: { x: 300, y: 250 },
-      maw: { key: 'reviewer-2', role: 'reviewer', duty_facts: dutyFacts } } },
-    mawMeta: history !== false && { dashboard_history: true, duty_list: history },
+      atw: { key: 'reviewer-2', role: 'reviewer', duty_facts: dutyFacts } } },
+    atwMeta: history !== false && { dashboard_history: true, duty_list: history },
   }
   return renderToStaticMarkup(<svg><AgentInspector /></svg>)
 }
 
 function resultIds(html) {
-  return [...html.matchAll(/data-maw-duty-history-row="[^"]+" data-maw-duty-id="([^"]+)"/g)].map((match) => match[1])
+  return [...html.matchAll(/data-atw-duty-history-row="[^"]+" data-atw-duty-id="([^"]+)"/g)].map((match) => match[1])
 }
 
 afterEach(() => { livePage = null; loadMore = null })
@@ -50,7 +50,7 @@ describe('Dashboard role inspector', () => {
     const [, scale] = html.match(/transform="translate\([^)]+\) scale\(([^)]+)\)"/)
     const [, headingSize] = html.match(/<text[^>]+font-size="([^"]+)"[^>]*>Current duties<\/text>/)
     const [, titleSize] = html.match(/style="[^"]*font-size:([\d.]+)px;line-height:/)
-    const [, statusSize] = html.match(/data-maw-duty-status="" style="[^"]*font-size:([\d.]+)px"/)
+    const [, statusSize] = html.match(/data-atw-duty-status="" style="[^"]*font-size:([\d.]+)px"/)
     const screenScale = Number(scale) * sceneScale
     expect(Number(headingSize) * screenScale).toBeCloseTo(12)
     expect(Number(titleSize) * screenScale).toBeCloseTo(12)
@@ -73,9 +73,9 @@ describe('Dashboard role inspector', () => {
     const html = render({ total: 1, items: [current] })
     expect(html).toContain('>Current duties</text>')
     expect(html).toContain('Recent result')
-    expect(html).toContain('data-maw-duty-title="">09 Review the change</div>')
-    expect(html).toContain('data-maw-duty-title="">02 Review the change</div>')
-    expect(html).toContain('data-maw-duty-title="">103 newest</div>')
+    expect(html).toContain('data-atw-duty-title="">09 Review the change</div>')
+    expect(html).toContain('data-atw-duty-title="">02 Review the change</div>')
+    expect(html).toContain('data-atw-duty-title="">103 newest</div>')
     expect(html).toContain('<span class="text-amber-800">In progress</span>')
     expect(html).toContain('<span class="text-emerald-800">Received</span> · <span class="text-red-700">Review failed</span>')
     expect(html).toContain('<span class="text-gray-700">Superseded</span>')
@@ -92,7 +92,7 @@ describe('Dashboard role inspector', () => {
     expect(resultIds(render(complete, page(reached)))).toEqual(['first'])
     expect(resultIds(render(complete, page({ ...reached, status: 'submitted' })))).toEqual([])
     const legacy = { ...complete, recent: { title: 'Earlier review', phase: 'consumed', at, consumed_at: at } }
-    expect(render(legacy, null)).toContain('data-maw-duty-title="">— Earlier review</div>')
+    expect(render(legacy, null)).toContain('data-atw-duty-title="">— Earlier review</div>')
   })
 
   it('lets sparse live results reach older pages and falls back to the matching clipboard title', () => {
@@ -101,8 +101,8 @@ describe('Dashboard role inspector', () => {
     const { title, ...statusOnly } = current
     const html = render({ total: 2, items: [statusOnly, { ...statusOnly, id: 'other', seq: 10 }] })
     expect(html).toContain('>Current duties</text>')
-    expect(html).toContain('data-maw-duty-title="">09 Clipboard title</div>')
-    expect(html).toContain('data-maw-duty-title="">10 —</div>')
+    expect(html).toContain('data-atw-duty-title="">09 Clipboard title</div>')
+    expect(html).toContain('data-atw-duty-title="">10 —</div>')
     expect(html).toMatch(/<button[^>]*>Load older tasks<\/button>/)
     expect(resultIds(html)).toEqual([])
   })

@@ -8,7 +8,7 @@ A walker reserves all doors on its route before moving. If a door is occupied, t
 
 The historical timeline schedules entry at the first nonterminal work milestone that activates the roster. It compiles routes and departure times once. Pause, seek and restart sample that compiled animation timeline. Live entry retains its first-observation and session-storage rules. Both views use the existing work-seat bindings.
 
-Verify departure order in both views, waits at the original seat and release of the meeting-room door during the manager's two-door route. Test pause, seek and restart during the opening. The relevant suites are `tests/mawChoreography.test.js` and `tests/dashboardHistoryChoreography.test.js`. The Kit delivery record tracks the actual browser results.
+Verify departure order in both views, waits at the original seat and release of the meeting-room door during the manager's two-door route. Test pause, seek and restart during the opening. The relevant suites are `tests/atwChoreography.test.js` and `tests/dashboardHistoryChoreography.test.js`. The Kit delivery record tracks the actual browser results.
 
 ## R12 Implementation Record
 

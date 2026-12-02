@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bubblePriority, mawBubbleDuty, selectVisibleBubbles, BUBBLE_ROTATE_MS } from './bubbleVisibility.js'
+import { bubblePriority, atwBubbleDuty, selectVisibleBubbles, BUBBLE_ROTATE_MS } from './bubbleVisibility.js'
 
 const A = (status, bubble = 'hi') => ({ status, bubble })
 const ext = (map) => map  // identity helper for readability
@@ -82,23 +82,23 @@ describe('selectVisibleBubbles — AVO-159 memo (behavior-identical)', () => {
   })
 })
 
-describe('MAW duty bubbles', () => {
+describe('ATW duty bubbles', () => {
   const item = (phase, seconds = 0) => ({ phase, title: 'Review candidate', at: new Date(seconds * 1000).toISOString() })
-  const agent = (...items) => ({ status: 'done', bubble: null, maw: { duty_facts: { total: items.length, items } } })
+  const agent = (...items) => ({ status: 'done', bubble: null, atw: { duty_facts: { total: items.length, items } } })
   const select = (agents, now, options = {}) =>
     selectVisibleBubbles(agents, {}, 3, now, BUBBLE_ROTATE_MS, { dashboard: true, ...options })
 
   it('chooses blocked, in progress, awaiting receipt and assigned in that order for one role', () => {
-    expect(mawBubbleDuty(agent(item('submitted', 5), item('entered', 2), item('entered', 4), item('assigned', 6))))
+    expect(atwBubbleDuty(agent(item('submitted', 5), item('entered', 2), item('entered', 4), item('assigned', 6))))
       .toEqual(item('entered', 4))
-    expect(mawBubbleDuty(agent(item('entered', 2), item('blocked')))).toEqual(item('blocked'))
+    expect(atwBubbleDuty(agent(item('entered', 2), item('blocked')))).toEqual(item('blocked'))
   })
 
   it('reserves a rotating in-progress slot while blockers and submissions get other slots', () => {
     const agents = {
       activeOlder: agent(item('entered', 1)), activeNewer: agent(item('entered', 3)),
       blocked: agent(item('blocked')), awaiting: agent(item('submitted')),
-      done: { ...A('done'), maw: { duty_facts: { total: 0, items: [], recent: item('consumed', 4) } } },
+      done: { ...A('done'), atw: { duty_facts: { total: 0, items: [], recent: item('consumed', 4) } } },
     }
     expect([...select(agents, 0)]).toEqual(['activeNewer', 'blocked', 'awaiting'])
     expect([...select(agents, BUBBLE_ROTATE_MS)]).toEqual(['activeOlder', 'blocked', 'awaiting'])

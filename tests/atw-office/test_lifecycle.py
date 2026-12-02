@@ -8,7 +8,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import fixtures
-from fixtures import maw_office
+from fixtures import atw_office
 
 
 class CaptureServer:
@@ -60,27 +60,27 @@ class LifecycleTest(unittest.TestCase):
         self.project = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1, "dev", "in-progress")])
 
     def test_serve_required_exit_2(self):
-        self.assertEqual(maw_office.main([]), 2)
-        self.assertEqual(maw_office.main(["--once", "--project-root", str(self.project)]), 2)
+        self.assertEqual(atw_office.main([]), 2)
+        self.assertEqual(atw_office.main(["--once", "--project-root", str(self.project)]), 2)
 
     def test_invalid_arguments_exit_2(self):
         for extra in (["--poll-seconds", "0"], ["--poll-seconds", "301"], ["--refresh-seconds", "61"], ["--idle-timeout-minutes", "-1"]):
-            self.assertEqual(maw_office.main(["--serve", "--project-root", str(self.project), "--office-url", "http://127.0.0.1:1", *extra]), 2)
+            self.assertEqual(atw_office.main(["--serve", "--project-root", str(self.project), "--office-url", "http://127.0.0.1:1", *extra]), 2)
 
     def test_non_loopback_office_url_is_refused_exit_3(self):
-        code = maw_office.main(["--serve", "--project-root", str(self.project), "--office-url", "http://10.255.255.1:5173", "--once"])
+        code = atw_office.main(["--serve", "--project-root", str(self.project), "--office-url", "http://10.255.255.1:5173", "--once"])
         self.assertEqual(code, 3)
 
     def test_missing_runtime_is_no_data_exit_4(self):
         empty = fixtures.uuid_tmp()
-        self.assertEqual(maw_office.main(["--serve", "--project-root", str(empty), "--office-url", "http://127.0.0.1:1", "--once"]), 4)
+        self.assertEqual(atw_office.main(["--serve", "--project-root", str(empty), "--office-url", "http://127.0.0.1:1", "--once"]), 4)
 
     def test_registry_missing_is_no_data_exit_4(self):
         cwd = os.getcwd()
         anchor = fixtures.uuid_tmp()
         os.chdir(anchor)
         try:
-            code = maw_office.main(["--serve", "--office-url", "http://127.0.0.1:1", "--once"])
+            code = atw_office.main(["--serve", "--office-url", "http://127.0.0.1:1", "--once"])
             self.assertEqual(code, 4)
         finally:
             os.chdir(cwd)
@@ -88,11 +88,11 @@ class LifecycleTest(unittest.TestCase):
     def test_once_publishes_full_snapshot_and_exits_zero(self):
         capture = CaptureServer()
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             self.assertEqual(code, 0)
             self.assertEqual(len(capture.requests), 1)
             body = capture.requests[0]["body"]
-            self.assertEqual(body["schema"], "avo.maw-snapshot/1")
+            self.assertEqual(body["schema"], "avo.atw-snapshot/1")
             self.assertEqual(len(body["members"]), 4)
             self.assertEqual({m["role"] for m in body["members"]}, {"manager", "decision-maker", "executor", "reviewer"})
             self.assertLessEqual(len(json.dumps(body).encode()), 16384)
@@ -105,7 +105,7 @@ class LifecycleTest(unittest.TestCase):
         try:
             os.environ["OFFICE_API_TOKEN"] = "env-secret"
             try:
-                code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+                code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             finally:
                 del os.environ["OFFICE_API_TOKEN"]
             self.assertEqual(code, 0)
@@ -116,7 +116,7 @@ class LifecycleTest(unittest.TestCase):
     def test_auth_rejection_exits_3_without_retry(self):
         capture = CaptureServer(respond=lambda method, req: (401, json.dumps({"ok": False, "error": {"code": "auth-rejected", "message": "no"}})))
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             self.assertEqual(code, 3)
             self.assertEqual(len(capture.requests), 1)  # no blind retries
         finally:
@@ -125,7 +125,7 @@ class LifecycleTest(unittest.TestCase):
     def test_producer_conflict_exits_6(self):
         capture = CaptureServer(respond=lambda method, req: (409, json.dumps({"ok": False, "error": {"code": "producer-conflict", "message": "held"}})))
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             self.assertEqual(code, 6)
         finally:
             capture.close()
@@ -133,7 +133,7 @@ class LifecycleTest(unittest.TestCase):
     def test_payload_too_large_exits_6(self):
         capture = CaptureServer(respond=lambda method, req: (413, json.dumps({"ok": False, "error": {"code": "payload-too-large", "message": "big"}})))
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             self.assertEqual(code, 6)
         finally:
             capture.close()
@@ -146,27 +146,27 @@ class LifecycleTest(unittest.TestCase):
             return (503, json.dumps({"ok": False}))
 
         capture = CaptureServer(respond=respond)
-        original = maw_office.RETRY_DELAYS_S
-        maw_office.RETRY_DELAYS_S = (0, 0, 0)
+        original = atw_office.RETRY_DELAYS_S
+        atw_office.RETRY_DELAYS_S = (0, 0, 0)
         try:
-            code = maw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
+            code = atw_office.main(["--serve", "--once", "--project-root", str(self.project), "--office-url", capture.url])
             self.assertEqual(code, 5)
             self.assertEqual(attempts["n"], 4)  # first + 3 bounded retries
         finally:
-            maw_office.RETRY_DELAYS_S = original
+            atw_office.RETRY_DELAYS_S = original
             capture.close()
 
     def test_idle_timeout_ack_stops_the_loop_with_exit_zero(self):
         capture = CaptureServer(respond=lambda method, req: (200, json.dumps({"ok": True, "server_epoch": 1, "seq": 1, "consumer_idle_ms": 999_999_999, "idle_timeout_reached": True, "duplicate": False})))
         try:
-            code = maw_office.main(["--serve", "--project-root", str(self.project), "--office-url", capture.url, "--poll-seconds", "1"])
+            code = atw_office.main(["--serve", "--project-root", str(self.project), "--office-url", capture.url, "--poll-seconds", "1"])
             self.assertEqual(code, 0)
             self.assertEqual(len(capture.requests), 1)
         finally:
             capture.close()
 
     def test_task_disappearance_publishes_no_data_then_stops_on_idle(self):
-        task_json = self.project / fixtures.RUNTIME_REL / "maw-synth-001" / "task.json"
+        task_json = self.project / fixtures.RUNTIME_REL / "atw-synth-001" / "task.json"
 
         state = {"n": 0}
 
@@ -180,7 +180,7 @@ class LifecycleTest(unittest.TestCase):
 
         capture = CaptureServer(respond=respond)
         try:
-            code = maw_office.main(["--serve", "--project-root", str(self.project), "--office-url", capture.url, "--poll-seconds", "1", "--refresh-seconds", "1"])
+            code = atw_office.main(["--serve", "--project-root", str(self.project), "--office-url", capture.url, "--poll-seconds", "1", "--refresh-seconds", "1"])
             self.assertEqual(code, 0)
             kinds = [r["body"]["quality"] for r in capture.requests]
             self.assertEqual(kinds[-1], "degraded")  # no-data is published, never a fake state

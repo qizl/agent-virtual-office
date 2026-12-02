@@ -238,12 +238,12 @@ for normal use and never share an unsanitized capture:
 
 The capture path is fully `try/catch`'d — enabling or disabling it has zero effect on normal hook behavior.
 
-## MAW mode — visualize a Multi-Agent-Workflow collaboration
+## ATW mode — visualize a Multi-Agent-Workflow collaboration
 
-`?mode=maw` turns the office into a live view of a running
+`?mode=atw` turns the office into a live view of a running
 [Multi-Agent-Workflow](../../Qizl/aiengineeringkit) collaboration: `manager /
 decision-maker / executor / reviewer` members take the stage from the SAME
-`.runtime` task files the MAW Dashboard reads — no extra setup, no writes to
+`.runtime` task files the ATW Dashboard reads — no extra setup, no writes to
 the target project.
 
 ```bash
@@ -251,17 +251,17 @@ the target project.
 npm run dev                                   # http://localhost:5173
 # or: node server.mjs --port=5174
 
-# 2. open the MAW view (separate from the default channels)
-open "http://localhost:5173/?mode=maw"
+# 2. open the ATW view (separate from the default channels)
+open "http://localhost:5173/?mode=atw"
 
 # 3. start the bridge — explicit start only, read-only, loopback-only
-python3.12 scripts/maw-office.py --serve --project-root /path/to/your-maw-project
+python3.12 scripts/atw-office.py --serve --project-root /path/to/your-atw-project
 ```
 
 - The bridge polls the target's `.agents/plugins/ai-engineering-kit/skills/
-  multi-agent-workflow/.runtime/` (task ordering as the Dashboard: newest
+  agent-team-workflow/.runtime/` (task ordering as the Dashboard: newest
   manifest first; `--task-id` pins one) and pushes full-team snapshots to
-  `/api/maw/status` — an isolated in-memory channel; the classic
+  `/api/atw/status` — an isolated in-memory channel; the classic
   `/api/status` pipeline is untouched.
 - Every member keeps its own status, round and review verdict; terminal
   outcomes (completed / cancelled / completed-with-findings) always win over
@@ -275,7 +275,7 @@ python3.12 scripts/maw-office.py --serve --project-root /path/to/your-maw-projec
 
 ## Dashboard integration
 
-The MAW Dashboard can embed the full office with
+The ATW Dashboard can embed the full office with
 `/visualization/?integration=dashboard&project=<registered-id>&task=<task-id>`.
 Both identifiers are mandatory. This opt-in mode reads only the selected task
 through the Dashboard's same-origin Python API; it never discovers a different
@@ -285,12 +285,12 @@ Manual status testing and workflow simulation are disabled at the state actions.
 The client polls every two seconds with one request in flight, supports retry,
 and marks the view stale after 120 seconds without a valid snapshot. A missing
 project or task clears the team. Recovery reconciles the current snapshot without
-replaying activity that was not observed. Default and independent `?mode=maw`
+replaying activity that was not observed. Default and independent `?mode=atw`
 entry points retain their existing transports.
 
 AVO is the only maintained frontend and projection source. The maintenance
 packager builds committed sources with Node >=22 and emits relative static
-resources plus `scripts/maw_projection.py`; Dashboard users need Python >=3.11,
+resources plus `scripts/atw_projection.py`; Dashboard users need Python >=3.11,
 with no Node service or bridge. Set `OFFICE_DASHBOARD_BUILD=1` only for this build.
 
 ## Embedding & language

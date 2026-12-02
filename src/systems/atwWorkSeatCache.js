@@ -6,7 +6,7 @@
 // sessionStorage boundary and the two mechanisms never exchange data. Corrupt,
 // stale or mismatched entries are ignored (CR-3 re-randomizes them); storage
 // failures degrade to plain in-session allocation without ever throwing.
-const CACHE_KEY = 'avo:maw-work-seats:v1'
+const CACHE_KEY = 'avo:atw-work-seats:v1'
 const MAX_TASKS = 8
 let writeSeq = 0 // monotonic tiebreaker — same-millisecond writes must keep LRU order
 const validSeat = (seat) => seat && Number.isFinite(seat.x) && Number.isFinite(seat.y)

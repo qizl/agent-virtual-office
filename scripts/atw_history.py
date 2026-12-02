@@ -1,4 +1,4 @@
-"""Bounded, read-only review of recorded MAW milestones.
+"""Bounded, read-only review of recorded ATW milestones.
 
 Transactions are partial evidence, not an execution event log. Historical frames
 contain only facts already encountered by this reader; undated task records are
@@ -27,12 +27,12 @@ except ModuleNotFoundError as exc:
         raise
     # Standalone AVO uses the same canonical projection module.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import maw_projection as projection
+    import atw_projection as projection
 else:
-    projection = _source_authority.import_verified("maw_projection", Path(__file__).with_name("maw_projection.py"))
+    projection = _source_authority.import_verified("atw_projection", Path(__file__).with_name("atw_projection.py"))
 BridgeError = projection.BridgeError
 
-SCHEMA = "avo.maw-history/1"
+SCHEMA = "avo.atw-history/1"
 MAX_OPERATIONS = 200
 MAX_STEPS = 200
 MAX_RESPONSE_BYTES = 1_048_576
@@ -284,7 +284,7 @@ def _validate_operation(op, name, state):
     if selected_monitor:
         if (not isinstance(monitor_stop, dict)
                 or set(monitor_stop) != {"schema", "operation_id", "generation", "postimage"}
-                or monitor_stop.get("schema") != "maw.session-monitor/2"
+                or monitor_stop.get("schema") != "atw.session-monitor/2"
                 or monitor_write not in writes):
             raise ValueError("stop monitor binding is invalid")
         original_id = monitor_stop["operation_id"]
@@ -299,7 +299,7 @@ def _validate_operation(op, name, state):
         try:
             from session_monitor import _validate_ledger
             _validate_ledger(postimage, state["manifest"], workflow)
-        except __import__("maw").MawError as exc:
+        except __import__("atw").AtwError as exc:
             raise ValueError("stop monitor state is invalid") from exc
         stop = postimage.get("stop")
         if (postimage["task_binding"]["task"] != state["task_id"]
@@ -380,7 +380,7 @@ def _validate_operation(op, name, state):
         if state["manifest"].get("schema") in projection.MERGED_MANIFEST_SCHEMAS:
             try:
                 ready = ss.validate(action.get("ready"), action["role"])
-            except __import__("maw").MawError as exc:
+            except __import__("atw").AtwError as exc:
                 raise ValueError("frozen role state is invalid") from exc
             if (ready["readiness"]["status"] != "confirmed"
                     or writes[selected]["after"] != _written_digest(ready)):
@@ -547,7 +547,7 @@ def _neutral_frame(template, *, registrations=None, revision=None):
         # without such a record retain the legacy roster; never guess a date.
         frame["members"] = [member for member in frame["members"]
                             if registrations.get(member["id"], revision) <= revision]
-    frame.update(terminal=None, workflow="MAW · 任务记录回顾", quality="ok", quality_detail=None,
+    frame.update(terminal=None, workflow="ATW · 任务记录回顾", quality="ok", quality_detail=None,
                  assignment_state="unknown", handoff_state="complete", handoffs=[])
     for member in frame["members"]:
         member.update(status="idle", label="此步无活动记录", detail=None, round=None,
