@@ -5,7 +5,7 @@ import { getTargetForBehavior, pickSocialTarget, calcFacing, calculateJourney, n
 import { eventBubble, charName, useLocale, t } from '../i18n'
 import { BlockedReasonBadge } from './blockedReasonBadge'
 import { recurringInfo } from '../systems/recurringFailure'
-import { selectVisibleBubbles, mawBubbleDuty, BUBBLE_VISIBLE_CAP, BUBBLE_ROTATE_MS } from '../systems/bubbleVisibility.js'
+import { selectVisibleBubbles, atwBubbleDuty, BUBBLE_VISIBLE_CAP, BUBBLE_ROTATE_MS } from '../systems/bubbleVisibility.js'
 import { stepWalkFrame, walkFrameTiming } from '../systems/walkFrame.js'
 import { WALK_SPEED, WALK_FRAME_INTERVAL, DOOR_RETRY_MS, BEHAVIOR_STUCK_RETRIES, BEHAVIOR_STUCK_RETRY_MS, WATCHDOG_INTERVAL, WATCHDOG_TIMEOUT, shouldSkipBehaviorWatchdog, BLOCKED_FAMILY } from '../systems/constants.js'
 import BehaviorBubble, { computeBubbleLayout, shouldFlipBubbleBelow, isSpeakerOnScreen } from './BehaviorBubble'
@@ -804,17 +804,17 @@ function AgentCharacter({ agent }) {
   const { id, color } = agent
   useLocale() // re-render on language change
   const agentState = useOfficeStore((s) => s.agents[id])
-  const mawMember = agentState?.mawMember
+  const atwMember = agentState?.atwMember
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
-  const name = charName(id, dashboard ? agentState?.maw : null)
+  const name = charName(id, dashboard ? agentState?.atw : null)
   const nameBaselineY = useMemo(() => nameTagBaseline(name), [name])
-  const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.mawMeta?.dashboard_history))
+  const historical = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.atwMeta?.dashboard_history))
   const historyAgent = useOfficeStore((s) => s.dashboardHistoryPresentation?.agents[id])
   const historyStep = useOfficeStore((s) => s.dashboardHistoryPresentation?.step_id)
   const historyStage = useOfficeStore((s) => s.dashboardHistoryPresentation?.stage)
   const reducedMotion = useOfficeStore((s) => s.reducedMotion)
   const { active: appearance } = useOfficeAppearance()
-  const mawStale = useOfficeStore((s) => s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale))
+  const atwStale = useOfficeStore((s) => s.atwMeta?.quality === 'stale' || Boolean(s.atwMeta?.stale))
   const cozyInteractions = useCozyInteractions()
   // AVO-132: session effort level intensifies the working glow ring (folded in from the
   // removed ThinkingAura). Subscribe to just `effort` so we re-render only when it changes.
@@ -857,17 +857,17 @@ function AgentCharacter({ agent }) {
   // smoothly when it matters. A PAUSED office intentionally freezes everything (no liveliness expected).
   const bubbleVisible = useOfficeStore((s) => {
     const isDashboard = s.integration === 'dashboard'
-    const replay = isDashboard && s.mawMeta?.dashboard_history
+    const replay = isDashboard && s.atwMeta?.dashboard_history
     const now = replay ? s.dashboardHistory?.position_ms ?? 0 : Date.now()
     return selectVisibleBubbles(s.agents, s.externalStatus, BUBBLE_VISIBLE_CAP, now, BUBBLE_ROTATE_MS, {
       dashboard: isDashboard,
-      stale: s.mawMeta?.quality === 'stale' || Boolean(s.mawMeta?.stale),
+      stale: s.atwMeta?.quality === 'stale' || Boolean(s.atwMeta?.stale),
       historyAgents: replay ? s.dashboardHistoryPresentation?.agents ?? NO_HISTORY_ACTORS : null,
     }).has(id)
   })
-  const duty = dashboard ? mawBubbleDuty(agentState) : null
+  const duty = dashboard ? atwBubbleDuty(agentState) : null
   const dutyTitle = duty?.title?.trim() ?? ''
-  const dutyProgress = duty ? t(`maw.dutyPhase.${duty.phase}`) : ''
+  const dutyProgress = duty ? t(`atw.dutyPhase.${duty.phase}`) : ''
   const dutyBubbleLayout = useMemo(
     () => dutyProgress ? computeBubbleLayout(dutyTitle, undefined, dutyProgress) : null,
     [dutyTitle, dutyProgress],
@@ -1174,7 +1174,7 @@ function AgentCharacter({ agent }) {
       const removalJourneyId = activeDoorJourneyRef.current || pendingDoorJourneyRef.current?.journeyId || null
       // A history frame has already replaced motion and door claims atomically.
       // Its fresh keyed character must not receive the previous live walk's abort.
-      const replacedByHistory = store.integration === 'dashboard' && store.mawMeta?.dashboard_history
+      const replacedByHistory = store.integration === 'dashboard' && store.atwMeta?.dashboard_history
       if (!replacedByHistory && (movingRef.current || removalJourneyId)) {
         scheduleRemovedWalkAbort(isUnmountedRef, visualPosRef.current, (position) => {
           const latest = useOfficeStore.getState()
@@ -1435,7 +1435,7 @@ function AgentCharacter({ agent }) {
       }
 
       const agent = store.agents[id]
-      if (agent?.mawMember) return
+      if (agent?.atwMember) return
       if (!agent) {
         timerRef.current = setTimeout(doSchedule, 3000)
         return
@@ -1602,8 +1602,8 @@ function AgentCharacter({ agent }) {
 
   // Start behavior loop — with watchdog to restart if chain dies
   useEffect(() => {
-    // MAW choreography owns behavior and movement, including breaks and terminal roaming.
-    if (mawMember) return
+    // ATW choreography owns behavior and movement, including breaks and terminal roaming.
+    if (atwMember) return
     const delay = 500 + Math.random() * 3000
     timerRef.current = setTimeout(doSchedule, delay)
 
@@ -1613,7 +1613,7 @@ function AgentCharacter({ agent }) {
     const lastBehaviorRef = { behavior: null, since: Date.now() }
     const watchdog = setInterval(() => {
       const agent = useOfficeStore.getState().agents[id]
-      if (!agent || agent.mawMember) return
+      if (!agent || agent.atwMember) return
       // Behavior is held externally (group event or active session) — a frozen
       // behavior value is expected here, not a dead chain. Refresh the clock so
       // the watchdog resumes cleanly once the agent returns to an ambient state.
@@ -1648,7 +1648,7 @@ function AgentCharacter({ agent }) {
       clearTimeout(timerRef.current)
       clearInterval(watchdog)
     }
-  }, [doSchedule, id, mawMember])
+  }, [doSchedule, id, atwMember])
 
   const setSelectedAgent = useOfficeStore((s) => s.setSelectedAgent)
 
@@ -1679,7 +1679,7 @@ function AgentCharacter({ agent }) {
 
   const firePoke = useCallback(() => {
     const state = useOfficeStore.getState()
-    if (state.integration === 'dashboard' && state.mawMeta?.dashboard_history) return
+    if (state.integration === 'dashboard' && state.atwMeta?.dashboard_history) return
     const now = Date.now()
     // Read the agent's REAL status fresh from the store at call time rather than
     // capturing it. Honest by construction — we only READ status, never write.
@@ -1733,17 +1733,17 @@ function AgentCharacter({ agent }) {
   const displayedFacing = presentation?.facing || state.facing || 'down'
   // A seek to a vertical-facing frame must not inherit the last rendered frame's direction.
   const sideFacing = historical ? presentation?.sideFacing || 'right' : rememberSideFacing(sideFacingRef, displayedFacing)
-  // MAW follows the bound work chair. A replay's sampled pose owns motion and handoff
+  // ATW follows the bound work chair. A replay's sampled pose owns motion and handoff
   // presentation, while the corresponding record still owns the status.
-  const seated = (!historical || Boolean(presentation)) && !(mawMember && mawStale) && isSeatedAtDesk({
+  const seated = (!historical || Boolean(presentation)) && !(atwMember && atwStale) && isSeatedAtDesk({
     id,
     position: pos,
     isWalking: displayedWalking,
     isMoving: historical ? false : state.isMoving,
     inGroupEvent: historical ? presentation?.behavior === 'chat' : state.inGroupEvent,
     status: state.status,
-    mawMember,
-    workSeat: state.maw?.workSeat,
+    atwMember,
+    workSeat: state.atw?.workSeat,
   }) && (appearance !== 'pixel' || pixelHasBackView(resolvePixelRole(id)))
   const session = state.session || null
 
@@ -1968,16 +1968,16 @@ function AgentCharacter({ agent }) {
           const offScreenSpeaker = !isSpeakerOnScreen({ posX: pos.x, posY: pos.y, sceneMinX, sceneMinY, sceneW, sceneH })
             && !BLOCKED_FAMILY.has(state.status)
           let bubbleMsg = null
-          const showDuty = dashboard && bubbleVisible && !offScreenSpeaker && !mawStale && duty
+          const showDuty = dashboard && bubbleVisible && !offScreenSpeaker && !atwStale && duty
           const layout = showDuty ? dutyBubbleLayout : null
-          if (!offScreenSpeaker && !(dashboard && mawStale)) {
+          if (!offScreenSpeaker && !(dashboard && atwStale)) {
             if (dashboard && bubbleVisible) bubbleMsg = showDuty ? dutyTitle || dutyProgress : pokeQuip || state.bubble
             if (!dashboard) bubbleMsg = pokeQuip || (bubbleVisible ? state.bubble : null)
           }
           const below = shouldFlipBubbleBelow({ posX: pos.x, posY: pos.y, labelScale, sceneMinX, sceneMinY, sceneW, bubbleHeight: layout?.boxH })
           return (
             <g transform={`translate(0, ${below ? 6 : -68}) scale(${labelScale})`}
-              data-maw-duty-bubble={showDuty ? duty.phase : undefined}
+              data-atw-duty-bubble={showDuty ? duty.phase : undefined}
               role={!showDuty && pokeQuip ? 'status' : undefined}
               aria-live={!showDuty && pokeQuip ? 'polite' : undefined}
               aria-atomic={!showDuty && pokeQuip ? 'true' : undefined}>

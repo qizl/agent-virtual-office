@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * scripts/mock-maw-office.mjs — feed the MAW channel (avo.maw-snapshot/1) a
- * fictional but contract-valid collaboration so `?mode=maw` animates.
+ * scripts/mock-atw-office.mjs — feed the ATW channel (avo.atw-snapshot/1) a
+ * fictional but contract-valid collaboration so `?mode=atw` animates.
  *
- * Same spirit as scripts/mock-office.mjs, but for the isolated /api/maw/status
+ * Same spirit as scripts/mock-office.mjs, but for the isolated /api/atw/status
  * channel: every submission is the FULL member set, seq increments each time,
  * and the storyline exercises the honest states (working / awaiting-approval /
  * rework / terminal) — never fabricated tool activity.
  *
- * Member ids mirror the REAL multi-agent-workflow runtime identities (the role
+ * Member ids mirror the REAL agent-team-workflow runtime identities (the role
  * folders the bridge reads: manager-1, decision-maker-1, executor-1, …), so the
  * demo is indistinguishable from production data shape.
  *
  * Usage:
- *   node scripts/mock-maw-office.mjs [--office-url=http://127.0.0.1:5173] [--every=5000] [--once]
+ *   node scripts/mock-atw-office.mjs [--office-url=http://127.0.0.1:5173] [--every=5000] [--once]
  *   (space-separated --every 5000 also works)
  */
 
@@ -30,7 +30,7 @@ const BASE_URL = argOf('office-url', 'http://127.0.0.1:5173')
 const EVERY = Math.max(500, parseInt(argOf('every', '8000'), 10) || 8000)
 const ONCE = hasFlag('once')
 
-// Real multi-agent-workflow member identities — stable across rounds.
+// Real agent-team-workflow member identities — stable across rounds.
 const M = {
   mgr: 'manager-1',
   dm: 'decision-maker-1',
@@ -65,7 +65,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · team',
+    workflow: 'ATW 执行与审核流程 · team',
     members: [
       m(M.mgr, 'manager', 'working', '晨会 · 团队就绪'),
       m(M.dm, 'decision-maker', 'planning', '排期 · slice-001/002'),
@@ -75,7 +75,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'working', '✏️ 排期确认 · slice-001/002', { round: 1, task_kind: 'plan-review' }),
@@ -85,7 +85,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'working', '✏️ 排期确认 · slice-001/002', { round: 1, task_kind: 'plan-review' }),
@@ -99,7 +99,7 @@ const BEATS = [
   // breaks, which sample the rest areas only (CR-7: never the middle office;
   // the manager never wanders — gate duty).
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     dwell: 6,
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中 · 持续'),
@@ -110,7 +110,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     dwell: 6,
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中 · 持续'),
@@ -121,7 +121,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'working', '✏️ 排期确认 · 持续', { round: 1, task_kind: 'plan-review' }),
@@ -131,7 +131,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'working', '权衡 slice-002 范围'),
@@ -141,7 +141,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'idle', null),
@@ -151,7 +151,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop · 返修调度'),
       m(M.dm, 'decision-maker', 'idle', null),
@@ -161,7 +161,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'idle', null),
@@ -171,7 +171,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · develop',
+    workflow: 'ATW 执行与审核流程 · develop',
     members: [
       m(M.mgr, 'manager', 'working', '节点 develop 进行中'),
       m(M.dm, 'decision-maker', 'idle', null),
@@ -181,7 +181,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · review-pass',
+    workflow: 'ATW 执行与审核流程 · review-pass',
     members: [
       m(M.mgr, 'manager', 'working', '节点 review · 汇总通过'),
       m(M.dm, 'decision-maker', 'done', '✅ 排期完成', { round: 1, task_kind: 'plan-review', verdict: 'pass' }),
@@ -191,7 +191,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · evaluate',
+    workflow: 'ATW 执行与审核流程 · evaluate',
     members: [
       m(M.mgr, 'manager', 'awaiting-approval', '等待交付评估 · finish-required'),
       m(M.dm, 'decision-maker', 'done', '✅ 排期完成'),
@@ -201,7 +201,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · shutdown',
+    workflow: 'ATW 执行与审核流程 · shutdown',
     members: [
       m(M.mgr, 'manager', 'working', '退出确认 · 调度中'),
       m(M.dm, 'decision-maker', 'done', '已退出 🏁', { terminate: 'confirmed' }),
@@ -211,7 +211,7 @@ const BEATS = [
     ],
   },
   {
-    workflow: 'MAW 执行与审核流程 · 已收尾',
+    workflow: 'ATW 执行与审核流程 · 已收尾',
     terminal: 'completed',
     dwell: 4, // the walk home takes a few staggered legs — hold the frame
     members: [
@@ -238,8 +238,8 @@ async function publish(beatIndex) {
   const beatData = BEATS[beatIndex % BEATS.length]
   seq += 1
   const payload = {
-    schema: 'avo.maw-snapshot/1',
-    producer: `mock-maw-${process.pid.toString(36)}`,
+    schema: 'avo.atw-snapshot/1',
+    producer: `mock-atw-${process.pid.toString(36)}`,
     seq,
     sampled_at: Date.now(),
     workflow: beatData.workflow,
@@ -248,23 +248,23 @@ async function publish(beatIndex) {
     terminal: beatData.terminal ?? null,
     members: beatData.members,
   }
-  let res = await fetch(`${BASE_URL}/api/maw/status`, {
+  let res = await fetch(`${BASE_URL}/api/atw/status`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
   if (res.status === 409) {
     // Demo tool: take over an active lease explicitly (GET -> DELETE by its id -> retry).
-    const current = await (await fetch(`${BASE_URL}/api/maw/status`)).json()
+    const current = await (await fetch(`${BASE_URL}/api/atw/status`)).json()
     const holder = current.snapshot?.producer_id
     if (holder) {
-      console.log(`[mock-maw] taking over lease from ${holder}`)
-      await fetch(`${BASE_URL}/api/maw/status`, {
+      console.log(`[mock-atw] taking over lease from ${holder}`)
+      await fetch(`${BASE_URL}/api/atw/status`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ producer: holder }),
       })
-      res = await fetch(`${BASE_URL}/api/maw/status`, {
+      res = await fetch(`${BASE_URL}/api/atw/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -279,14 +279,14 @@ async function publish(beatIndex) {
   const title = beatData.workflow ?? '(calm)'
   console.log(`[${new Date().toLocaleTimeString()}] ▶ beat ${(beatIndex % BEATS.length) + 1}/${BEATS.length} · ${title}`)
   if (ack.idle_timeout_reached) {
-    console.log('[mock-maw] office reports no consumer — stopping (idle-timeout)')
+    console.log('[mock-atw] office reports no consumer — stopping (idle-timeout)')
     return false
   }
   return true
 }
 
 await healthCheck()
-console.log(`mock MAW producer → ${BASE_URL}  (beat every ${EVERY}ms, ${ONCE ? 'one pass' : 'looping'})`)
+console.log(`mock ATW producer → ${BASE_URL}  (beat every ${EVERY}ms, ${ONCE ? 'one pass' : 'looping'})`)
 
 if (ONCE) {
   for (let i = 0; i < BEATS.length; i++) {
@@ -304,7 +304,7 @@ while (alive) {
   } catch (error) {
     // Transient transport/lease failures must not kill the demo — back off and
     // RETRY the same beat (the storyline only advances on a successful publish).
-    console.log(`[mock-maw] publish failed: ${error.message} — retrying in 5s`)
+    console.log(`[mock-atw] publish failed: ${error.message} — retrying in 5s`)
     await new Promise((r) => setTimeout(r, 5_000))
     continue
   }

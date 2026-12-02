@@ -16,10 +16,10 @@
     "executor": { "name": "Executor", "personality": "Heads down implementing; runs the acceptance commands before delivering" },
     "reviewer": { "name": "Reviewer", "personality": "Independent verifier; only ever writes pass or fail" }
   },
-  "maw": {
-    "empty": "Waiting for MAW snapshot data — run scripts/maw-office.py --serve to bring the team on stage.",
-    "emptyDashboard": "Synchronizing with the selected MAW task — if it fails, retry here or inspect the task in the Dashboard.",
-    "stale": "MAW snapshot is stale — animations paused.",
+  "atw": {
+    "empty": "Waiting for ATW snapshot data — run scripts/atw-office.py --serve to bring the team on stage.",
+    "emptyDashboard": "Synchronizing with the selected ATW task — if it fails, retry here or inspect the task in the Dashboard.",
+    "stale": "ATW snapshot is stale — animations paused.",
     "planRevision": "Plan revision in progress — members are shown from observed facts; some information cannot be confirmed yet.",
     "planDrifted": "The plan file differs from the task snapshot — members show recorded task facts; the task status is unchanged.",
     "lastSample": "last sample",

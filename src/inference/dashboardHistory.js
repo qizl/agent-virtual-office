@@ -95,7 +95,7 @@ async function fetchHistory(config, controller, query) {
 }
 
 export function validateDashboardHistory(data, binding) {
-  if (!object(data) || data.schema !== 'avo.maw-history/1'
+  if (!object(data) || data.schema !== 'avo.atw-history/1'
     || data.project !== binding.project || data.task !== binding.task
     || (data.terminal !== null && !TERMINALS.includes(data.terminal))
     || typeof data.eligible !== 'boolean' || typeof data.complete !== 'boolean'
@@ -441,7 +441,7 @@ export function createDashboardHistoryController({ config, onStart, onFrame, onS
       try {
         const history = await fetchHistory(config, activeController)
         if (torn || mine !== requestGeneration || activeController.signal.aborted) return
-        if (history?.schema === 'avo.maw-history/2') {
+        if (history?.schema === 'avo.atw-history/2') {
           if (!validateHistoryMetadata(history, config)) throw new Error('invalid-history')
           metadata = history
           if (!history.eligible) {

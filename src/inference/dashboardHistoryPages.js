@@ -20,7 +20,7 @@ export function validHistoryStep(step) {
 }
 
 export function validateHistoryMetadata(data, binding) {
-  if (!object(data) || data.schema !== 'avo.maw-history/2' || !sameBinding(data, binding)
+  if (!object(data) || data.schema !== 'avo.atw-history/2' || !sameBinding(data, binding)
     || typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision)
     || !Number.isSafeInteger(data.total) || data.total < 0
     || !Number.isSafeInteger(data.page_size) || data.page_size < 1 || data.page_size > 50
@@ -47,7 +47,7 @@ function validateCheckpoint(checkpoint, start, roster) {
 
 /** Materialize just the requested page from its own revision-bound checkpoint. */
 export function restoreHistoryPage(page, metadata, start) {
-  if (!object(page) || page.schema !== 'avo.maw-history-page/2' || !sameBinding(page, metadata)
+  if (!object(page) || page.schema !== 'avo.atw-history-page/2' || !sameBinding(page, metadata)
     || page.revision !== metadata.revision || page.start !== start || page.total !== metadata.total
     || !Array.isArray(page.steps) || page.steps.length !== Math.min(metadata.page_size, metadata.total - start)
     || !validateCheckpoint(page.checkpoint, start, metadata.roster)

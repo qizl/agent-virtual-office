@@ -1,6 +1,6 @@
-"""Shared helpers for the maw-office Python suite: synthetic runtime fixtures.
+"""Shared helpers for the atw-office Python suite: synthetic runtime fixtures.
 
-All fixture content is sanitized synthetic data shaped like a real MAW runtime
+All fixture content is sanitized synthetic data shaped like a real ATW runtime
 (the er5-derived cancelled/running/pass combination included); no real project
 text, paths or session identifiers are reproduced.
 """
@@ -19,9 +19,9 @@ import importlib.util  # noqa: E402
 
 # The file name carries a hyphen, so load it explicitly by path instead of a
 # plain import. dont_write_bytecode above keeps the load cache-free.
-_spec = importlib.util.spec_from_file_location("maw_office", AVO_ROOT / "scripts" / "maw-office.py")
-maw_office = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(maw_office)
+_spec = importlib.util.spec_from_file_location("atw_office", AVO_ROOT / "scripts" / "atw-office.py")
+atw_office = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(atw_office)
 
 
 def write(path: Path, payload, raw: str | None = None):
@@ -34,7 +34,7 @@ def write(path: Path, payload, raw: str | None = None):
 
 def manifest(status="active", plan_ref="docs/development/plan.md", plan_digest=None):
     data = {
-        "schema": "maw.manifest/4",
+        "schema": "atw.manifest/4",
         "standard_workflow_version": "4",
         "status": status,
         "next_seq": 3,
@@ -61,7 +61,7 @@ def workflow(nodes_states=None, finish=None, selection_title="执行与审核流
         nodes[node_id] = {"status": state["status"], "blocking": state.get("blocking"), "released": False, "result_ref": None, "work_items": []}
         definition_nodes.append({"id": node_id, "type": node_type, "depends_on": []})
     data = {
-        "schema": "maw.workflow/2",
+        "schema": "atw.workflow/2",
         "definition_digest": "sha256:deadbeef",
         "revision": 3,
         "nodes": nodes,
@@ -71,14 +71,14 @@ def workflow(nodes_states=None, finish=None, selection_title="执行与审核流
         "operations": {"last": None},
     }
     if with_definition:
-        data["definition"] = {"schema": "maw.workflow-definition/1", "id": "execution-review", "version": "1", "nodes": definition_nodes}
+        data["definition"] = {"schema": "atw.workflow-definition/1", "id": "execution-review", "version": "1", "nodes": definition_nodes}
     data["selection"] = {"id": "execution-review", "title": selection_title}
     return data
 
 
 def task(seq, type_="dev", status="in-progress", round_=1, ref_task=None, folder="executor-1", verdict=None):
     data = {
-        "schema": "maw.task/3",
+        "schema": "atw.task/3",
         "seq": seq,
         "type": type_,
         "round": round_,
@@ -104,7 +104,7 @@ def build_runtime(root: Path, manifest_status="active", nodes_states=None, finis
                   executor_tasks=(), reviewer_tasks=(), decision_tasks=(),
                   executor_ready="confirmed", reviewer_ready="confirmed",
                   executor_terminate=None, reviewer_terminate=None):
-    task_dir = root / RUNTIME_REL / "maw-synth-001"
+    task_dir = root / RUNTIME_REL / "atw-synth-001"
     write(task_dir / "task.json", manifest(manifest_status))
     write(task_dir / "workflow.json", workflow(nodes_states, finish))
     plan = root / "docs" / "development" / "plan.md"
@@ -114,9 +114,9 @@ def build_runtime(root: Path, manifest_status="active", nodes_states=None, finis
     def role(folder, ready, terminate, tasks):
         rdir = task_dir / folder
         if ready:
-            write(rdir / "ready.json", {"schema": "maw.ready/1", "status": ready, "updated_at": "2026-10-22T12:00:00+08:00", "agent": "zcode", "session": None, "note": None})
+            write(rdir / "ready.json", {"schema": "atw.ready/1", "status": ready, "updated_at": "2026-10-22T12:00:00+08:00", "agent": "zcode", "session": None, "note": None})
         if terminate:
-            write(rdir / "terminate.json", {"schema": "maw.terminate/1", "status": terminate, "details": "synthetic", "agent": "zcode", "session": None, "wrap_up_note": None})
+            write(rdir / "terminate.json", {"schema": "atw.terminate/1", "status": terminate, "details": "synthetic", "agent": "zcode", "session": None, "wrap_up_note": None})
         for t in tasks:
             write(rdir / f"task-{t['seq']:03d}.json", t)
 
@@ -134,7 +134,7 @@ def member_by_role(members, role):
     return None
 
 
-RUNTIME_REL = maw_office.RUNTIME_REL
+RUNTIME_REL = atw_office.RUNTIME_REL
 
 
 def uuid_tmp():
@@ -142,4 +142,4 @@ def uuid_tmp():
     # macOS tempfile can spell the trusted system temp path through /var's
     # symlink. Tests supply the actual canonical project root to exercise the
     # same no-symlink ancestor contract as the Dashboard registry.
-    return Path(tempfile.mkdtemp(prefix="maw-office-test-")).resolve()
+    return Path(tempfile.mkdtemp(prefix="atw-office-test-")).resolve()

@@ -790,23 +790,23 @@ function FramedArt({ x, y, w = 24, h = 16, hue = '#8888AA', o = 1 }) {
   )
 }
 
-function mawHandoffMemberName(agents, memberId) {
+function atwHandoffMemberName(agents, memberId) {
   if (!memberId) return null
-  const member = Object.values(agents).find((agent) => agent.maw?.key === memberId)
-  return member ? charName(member.id, member.maw) : null
+  const member = Object.values(agents).find((agent) => agent.atw?.key === memberId)
+  return member ? charName(member.id, member.atw) : null
 }
 
-function MawResultAnnouncement({ marker }) {
+function AtwResultAnnouncement({ marker }) {
   const senderKey = marker?.sender_member_id
   const recipientKey = marker?.recipient_member_id
-  const sender = useOfficeStore((s) => mawHandoffMemberName(s.agents, senderKey))
-  const recipient = useOfficeStore((s) => mawHandoffMemberName(s.agents, recipientKey))
+  const sender = useOfficeStore((s) => atwHandoffMemberName(s.agents, senderKey))
+  const recipient = useOfficeStore((s) => atwHandoffMemberName(s.agents, recipientKey))
   const phase = marker.phase || (marker.consumed_at ? 'consumed' : 'submitted')
-  const label = t(`maw.handoff.${phase}`, '')
+  const label = t(`atw.handoff.${phase}`, '')
   if (!label) return null
 
   return (
-    <div data-maw-handoff-phase={phase}>
+    <div data-atw-handoff-phase={phase}>
       {sender && recipient && <div>{sender} → {recipient}</div>}
       <div>{label}</div>
     </div>
@@ -816,9 +816,9 @@ function MawResultAnnouncement({ marker }) {
 const EMPTY_HANDOFF_MARKERS = []
 const MAX_HANDOFF_FALLBACKS = 2
 
-function MawHandoffAnnouncements({ stale, historical, incomplete }) {
-  const primary = useOfficeStore((s) => historical ? s.dashboardHistoryPresentation?.role_handoff : s.mawHandoffMarker)
-  const fallbacks = useOfficeStore((s) => historical ? EMPTY_HANDOFF_MARKERS : s.mawHandoffFallbacks ?? EMPTY_HANDOFF_MARKERS)
+function AtwHandoffAnnouncements({ stale, historical, incomplete }) {
+  const primary = useOfficeStore((s) => historical ? s.dashboardHistoryPresentation?.role_handoff : s.atwHandoffMarker)
+  const fallbacks = useOfficeStore((s) => historical ? EMPTY_HANDOFF_MARKERS : s.atwHandoffFallbacks ?? EMPTY_HANDOFF_MARKERS)
   const markers = primary ? [primary] : []
   if (!stale) {
     const seen = new Set(markers.map((marker) => marker.result_id))
@@ -834,25 +834,25 @@ function MawHandoffAnnouncements({ stale, historical, incomplete }) {
   return (
     <div className="sr-only">
       <div role="status" aria-live="polite" aria-atomic="false">
-        {!stale && markers.map((marker) => <MawResultAnnouncement key={marker.result_id} marker={marker} />)}
+        {!stale && markers.map((marker) => <AtwResultAnnouncement key={marker.result_id} marker={marker} />)}
       </div>
-      {!stale && incomplete && <div data-maw-handoff-incomplete="">{t('maw.handoff.incomplete')}</div>}
+      {!stale && incomplete && <div data-atw-handoff-incomplete="">{t('atw.handoff.incomplete')}</div>}
     </div>
   )
 }
 
 export default function PixelOffice({ animationQuality = 'full', mode = 'full' }) {
-  // MAW mode: desk labels resolve from the seated roster characters (plan §4.1.3), and an
+  // ATW mode: desk labels resolve from the seated roster characters (plan §4.1.3), and an
   // empty stage shows the waiting notice instead of pretending anyone is working.
   const projectMode = useOfficeStore((s) => s.mode)
   const isDashboard = useOfficeStore((s) => s.integration === 'dashboard')
-  const mawMeta = useOfficeStore(useShallow((s) => s.mawMeta))
-  const isMaw = projectMode === 'maw'
+  const atwMeta = useOfficeStore(useShallow((s) => s.atwMeta))
+  const isAtw = projectMode === 'atw'
   const agentOrderSignature = useOfficeStore(useShallow((s) => getAgentOrderSignature(s.agents)))
-  const mawDeskData = useMemo(() => {
-    if (!isMaw) return DESK_DATA
+  const atwDeskData = useMemo(() => {
+    if (!isAtw) return DESK_DATA
     // Each desk is labeled with the role of its OCCUPANT (agents stamp their
-    // assigned seat as maw.workSeat) — spare desks get labels too when an extra
+    // assigned seat as atw.workSeat) — spare desks get labels too when an extra
     // member takes them.
     const seatToDesk = {
       '140,264': '140,240', '260,264': '260,240', '400,244': '400,220', '520,244': '520,220',
@@ -860,24 +860,24 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
     }
     const roleByDesk = {}
     for (const a of Object.values(useOfficeStore.getState().agents)) {
-      if (!a?.mawMember || !a.maw?.workSeat) continue
-      const deskKey = seatToDesk[`${a.maw.workSeat.x},${a.maw.workSeat.y}`]
-      if (deskKey) roleByDesk[deskKey] = a.maw.role
+      if (!a?.atwMember || !a.atw?.workSeat) continue
+      const deskKey = seatToDesk[`${a.atw.workSeat.x},${a.atw.workSeat.y}`]
+      if (deskKey) roleByDesk[deskKey] = a.atw.role
     }
     return DESK_DATA.map((d) => {
       const rosterId = roleByDesk[`${d.x},${d.y}`]
       return rosterId ? { ...d, label: t(`characters.${rosterId}.name`) } : { ...d, label: '' }
     })
-  }, [isMaw, agentOrderSignature])
+  }, [isAtw, agentOrderSignature])
   // Only re-render PixelOffice when agent IDs change, not on every property update.
   // AgentCharacter subscribes to its own agent state independently.
 
-  // CR-10: MAW work-seat nameplates — one per member's ASSIGNED seat (the stable
-  // maw.workSeat stamp), for EVERY seat including the base desks: the PersonalDesk
-  // labels are blanked in MAW mode, so these nameplates are the only "who sits
+  // CR-10: ATW work-seat nameplates — one per member's ASSIGNED seat (the stable
+  // atw.workSeat stamp), for EVERY seat including the base desks: the PersonalDesk
+  // labels are blanked in ATW mode, so these nameplates are the only "who sits
   // here" marker.
-  const mawSeatNameplates = useMemo(() => {
-    if (!isMaw) return []
+  const atwSeatNameplates = useMemo(() => {
+    if (!isAtw) return []
     const seatToDesk = {
       '140,264': '140,240', '260,264': '260,240', '400,244': '400,220', '520,244': '520,220',
       '340,364': '340,340', '460,364': '460,340', '140,384': '140,360',
@@ -885,15 +885,15 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
     const out = []
     const seen = new Set()
     for (const a of Object.values(useOfficeStore.getState().agents)) {
-      if (!a?.mawMember || !a.maw?.workSeat) continue
-      const seatKey = `${a.maw.workSeat.x},${a.maw.workSeat.y}`
+      if (!a?.atwMember || !a.atw?.workSeat) continue
+      const seatKey = `${a.atw.workSeat.x},${a.atw.workSeat.y}`
       if (seatToDesk[seatKey]) continue // a real desk — its nameplate is the desk label above
       if (seen.has(seatKey)) continue
       seen.add(seatKey)
-      out.push({ x: a.maw.workSeat.x, y: a.maw.workSeat.y, name: t(`characters.${a.maw.role}.name`), color: a.color })
+      out.push({ x: a.atw.workSeat.x, y: a.atw.workSeat.y, name: t(`characters.${a.atw.role}.name`), color: a.color })
     }
     return out
-  }, [isMaw, agentOrderSignature])
+  }, [isAtw, agentOrderSignature])
   // Targeted selector — only re-renders when desk-item counts change, not on every
   // agent tick. The three growth items (coffee/sticky/books) are read in ONE flat
   // selector instead of three: a separate useShallow per item ran the selector and
@@ -1318,7 +1318,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
           stay at their faint 0.4: PLANNING sits ON the sprint board and REVIEW beside the
           Researcher tag, so making them readable prints over both. No letter-spacing on
           ENGINEERING either — tracking widened it under the Developer name tag. Anchors unchanged. */}
-      {!isMaw && (
+      {!isAtw && (
         <>
           <text x={200} y={200} textAnchor="middle" fontSize="7" fill={SIGNS.ink} fontFamily="monospace" opacity={SIGNS.faintOpacity}>PLANNING</text>
           <text x={460} y={200} textAnchor="middle" fontSize="7" fill={SIGNS.ink} fontFamily="monospace" opacity={SIGNS.faintOpacity}>REVIEW</text>
@@ -1327,8 +1327,8 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         </>
       )}
 
-      {/* CR-10: MAW work-seat nameplates — bound to each member's ASSIGNED seat */}
-      {mawSeatNameplates.map((s) => (
+      {/* CR-10: ATW work-seat nameplates — bound to each member's ASSIGNED seat */}
+      {atwSeatNameplates.map((s) => (
         <ScaledText
           key={`seat-plate-${s.x}-${s.y}`}
           x={s.x}
@@ -1346,7 +1346,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
       ))}
 
       {/* Personalized desks */}
-      {(isMaw ? mawDeskData : DESK_DATA).map((d) => (
+      {(isAtw ? atwDeskData : DESK_DATA).map((d) => (
         <PersonalDesk
           key={d.id}
           x={d.x} y={d.y}
@@ -1545,7 +1545,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
           employees above and below its feet (depth order) without remounting anyone. */}
       {(() => {
         const items = agentList.map((agent) => (
-          <AgentCharacter key={agentRenderKey(agent.id, mawMeta)} agent={agent} />
+          <AgentCharacter key={agentRenderKey(agent.id, atwMeta)} agent={agent} />
         ))
         const visitor = activeEvent?.id === 'boss-visit' ? <WalkingBoss key="visitor-boss" onFeetY={reportVisitorFeet} />
           : activeEvent?.id === 'dog-visit' ? <OfficeDog key="visitor-dog" onFeetY={reportVisitorFeet} />
@@ -1604,7 +1604,7 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
     </svg>
   )
 
-  const mawEmptyNotice = isMaw && agentOrderSignature.length === 0 ? (
+  const atwEmptyNotice = isAtw && agentOrderSignature.length === 0 ? (
     <div
       style={{
         position: 'absolute', left: 0, right: 0, top: '38%', textAlign: 'center',
@@ -1612,15 +1612,15 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         textShadow: '0 1px 0 rgba(255,255,255,0.6)',
       }}
     >
-      {t(isDashboard ? 'maw.emptyDashboard' : 'maw.empty')}
+      {t(isDashboard ? 'atw.emptyDashboard' : 'atw.empty')}
     </div>
   ) : null
 
   // Stale channel (producer lease expired server-side): the figures rest (store side),
   // and the scene says WHY plus when the last real sample was taken — the plan forbids
   // a live-looking office once freshness is gone.
-  const mawStale = mawMeta?.quality === 'stale' || Boolean(mawMeta?.stale)
-  const mawStaleNotice = isMaw && mawStale ? (
+  const atwStale = atwMeta?.quality === 'stale' || Boolean(atwMeta?.stale)
+  const atwStaleNotice = isAtw && atwStale ? (
     <div
       style={{
         position: 'absolute', left: 0, right: 0, top: '6%', textAlign: 'center',
@@ -1628,21 +1628,21 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         textShadow: '0 1px 0 rgba(255,255,255,0.6)',
       }}
     >
-      <div>{t('maw.stale')}</div>
+      <div>{t('atw.stale')}</div>
       <div style={{ fontSize: 11, color: '#8a8a8a', marginTop: 2 }}>
-        {mawMeta.quality_detail ? `${mawMeta.quality_detail} · ` : ''}
-        {t('maw.lastSample')}: {Number.isFinite(mawMeta.sampled_at) && mawMeta.sampled_at > 0 ? new Date(mawMeta.sampled_at).toLocaleTimeString() : '—'}
+        {atwMeta.quality_detail ? `${atwMeta.quality_detail} · ` : ''}
+        {t('atw.lastSample')}: {Number.isFinite(atwMeta.sampled_at) && atwMeta.sampled_at > 0 ? new Date(atwMeta.sampled_at).toLocaleTimeString() : '—'}
       </div>
     </div>
   ) : null
-  const mawHandoffAnnouncements = isMaw && isDashboard ? (
-    <MawHandoffAnnouncements stale={mawStale} historical={Boolean(mawMeta?.dashboard_history)}
-      incomplete={mawMeta?.role_handoffs?.coverage === 'partial'} />
+  const atwHandoffAnnouncements = isAtw && isDashboard ? (
+    <AtwHandoffAnnouncements stale={atwStale} historical={Boolean(atwMeta?.dashboard_history)}
+      incomplete={atwMeta?.role_handoffs?.coverage === 'partial'} />
   ) : null
 
   // Bounded plan degradation (revision or file drift): the observed
   // members stay visible and the scene names the one provisional fact.
-  const mawDegradedNotice = isMaw && mawMeta?.quality === 'degraded' && ['plan-revision', 'plan-drifted'].includes(mawMeta?.quality_detail) ? (
+  const atwDegradedNotice = isAtw && atwMeta?.quality === 'degraded' && ['plan-revision', 'plan-drifted'].includes(atwMeta?.quality_detail) ? (
     <div
       style={{
         position: 'absolute', left: 0, right: 0, top: '6%', textAlign: 'center',
@@ -1650,17 +1650,17 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
         textShadow: '0 1px 0 rgba(255,255,255,0.6)',
       }}
     >
-      {t(mawMeta.quality_detail === 'plan-drifted' ? 'maw.planDrifted' : 'maw.planRevision')}
+      {t(atwMeta.quality_detail === 'plan-drifted' ? 'atw.planDrifted' : 'atw.planRevision')}
     </div>
   ) : null
 
   if (isPanel) {
     return (
       <div ref={containerRef} style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-        {mawEmptyNotice}
-        {mawStaleNotice}
-        {mawDegradedNotice}
-        {mawHandoffAnnouncements}
+        {atwEmptyNotice}
+        {atwStaleNotice}
+        {atwDegradedNotice}
+        {atwHandoffAnnouncements}
         {svgElement}
       </div>
     )
@@ -1677,10 +1677,10 @@ export default function PixelOffice({ animationQuality = 'full', mode = 'full' }
   ) : (
     <>
       <div ref={containerRef} className="w-full flex-1 overflow-hidden min-h-0 flex items-center justify-center" style={{ position: 'relative' }}>
-        {mawEmptyNotice}
-        {mawStaleNotice}
-        {mawDegradedNotice}
-        {mawHandoffAnnouncements}
+        {atwEmptyNotice}
+        {atwStaleNotice}
+        {atwDegradedNotice}
+        {atwHandoffAnnouncements}
         {svgElement}
       </div>
       {cardInput && <CozyCardPreview input={cardInput} onClose={closeSceneCard} reducedMotion={reducedMotion} />}

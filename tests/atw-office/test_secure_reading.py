@@ -9,7 +9,7 @@ from unittest import mock
 import fixtures
 from fixtures import RUNTIME_REL
 
-projection = fixtures.maw_office.projection
+projection = fixtures.atw_office.projection
 
 
 @unittest.skipIf(os.name == "nt", "POSIX descriptor and FIFO adapter tests")
@@ -44,24 +44,24 @@ class DescriptorBoundaryTest(unittest.TestCase):
 
     def test_manifest_swap_during_open_cannot_enter_accepted_snapshot(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp())
-        target = root / RUNTIME_REL / "maw-synth-001" / "task.json"
+        target = root / RUNTIME_REL / "atw-synth-001" / "task.json"
         outside = fixtures.uuid_tmp() / "outside.json"
         fixtures.write(outside, {**fixtures.manifest(), "status": "completed"})
         self.swapped_open(target, outside,
-                          lambda: projection.read_snapshot(root, "maw-synth-001", now=1000))
+                          lambda: projection.read_snapshot(root, "atw-synth-001", now=1000))
 
     def test_directory_swap_during_open_cannot_escape_pinned_parent(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp())
-        target = root / RUNTIME_REL / "maw-synth-001" / "executor-1"
+        target = root / RUNTIME_REL / "atw-synth-001" / "executor-1"
         outside = fixtures.uuid_tmp()
-        fixtures.write(outside / "ready.json", {"schema": "maw.ready/1", "outside": "sentinel"})
+        fixtures.write(outside / "ready.json", {"schema": "atw.ready/1", "outside": "sentinel"})
         self.swapped_open(target, outside,
-                          lambda: projection.read_snapshot(root, "maw-synth-001", now=1000))
+                          lambda: projection.read_snapshot(root, "atw-synth-001", now=1000))
 
     def test_fingerprint_uses_the_same_non_follow_leaf_open(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp())
-        state = projection.read_runtime_state(root, "maw-synth-001")
-        target = root / RUNTIME_REL / "maw-synth-001" / "executor-1" / "ready.json"
+        state = projection.read_runtime_state(root, "atw-synth-001")
+        target = root / RUNTIME_REL / "atw-synth-001" / "executor-1" / "ready.json"
         outside = fixtures.uuid_tmp() / "outside.json"
         fixtures.write(outside, {"outside": "sentinel"})
         self.swapped_open(target, outside, lambda: projection.fingerprint(state))
@@ -86,7 +86,7 @@ class DescriptorBoundaryTest(unittest.TestCase):
                 saved.rename(target)
 
         with mock.patch.object(projection.os, "open", swap):
-            state = projection.read_runtime_state(root, "maw-synth-001")
+            state = projection.read_runtime_state(root, "atw-synth-001")
         self.assertEqual(state["plan_state"], "invalid")
         self.assertIn("plan_ref:invalid", state["degraded"])
 
@@ -114,17 +114,17 @@ class DescriptorBoundaryTest(unittest.TestCase):
         root = fixtures.build_runtime(actual / "project")
         alias = parent / "alias"
         alias.symlink_to(actual, target_is_directory=True)
-        self.assert_refused(lambda: projection.read_snapshot(alias / "project", "maw-synth-001"))
+        self.assert_refused(lambda: projection.read_snapshot(alias / "project", "atw-synth-001"))
 
 
 class BoundedContentTest(unittest.TestCase):
     def test_oversized_manifest_and_fingerprint_do_not_read_unbounded_bytes(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp())
-        target = root / RUNTIME_REL / "maw-synth-001" / "task.json"
+        target = root / RUNTIME_REL / "atw-synth-001" / "task.json"
         target.write_bytes(b"x" * (projection.MAX_FILE_BYTES + 1))
         with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("unbounded read")):
             with mock.patch.object(projection.os, "read", wraps=os.read) as reader:
-                state = projection.read_runtime_state(root, "maw-synth-001")
+                state = projection.read_runtime_state(root, "atw-synth-001")
                 # Only other small files may be read during the fingerprint;
                 # the over-limit manifest is rejected from fstat alone.
                 self.assertEqual(reader.call_count, 0)
@@ -139,7 +139,7 @@ class BoundedContentTest(unittest.TestCase):
         target = root / "docs" / "development" / "plan.md"
         target.write_bytes(b"x" * (projection.MAX_FILE_BYTES + 1))
         with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("unbounded read")):
-            state = projection.read_runtime_state(root, "maw-synth-001")
+            state = projection.read_runtime_state(root, "atw-synth-001")
         self.assertEqual(state["plan_state"], "invalid")
         self.assertIn("plan_ref:invalid", state["degraded"])
 

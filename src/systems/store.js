@@ -14,7 +14,7 @@ import { PET_TYPES, nextPetType } from './petState.js'
 import { pruneRecentPicks } from './behaviorEngine.js'  // AVO-180: prune on eviction
 import { isValidTheme, DEFAULT_THEME } from './theme.js'
 import { recordEpisode, isNewBlockedEpisode } from './recurringFailure.js'
-import { workSeatFor, restSeatFor, phaseOf, clampToMemberZone, clampToRestZone, clampToMeetingZone, clampToVisible, MAW_DESK_WORK_SEATS, isMawDeskSeat } from './mawChoreography.js' // shared MAW seat planner (store and choreography must agree)
+import { workSeatFor, restSeatFor, phaseOf, clampToMemberZone, clampToRestZone, clampToMeetingZone, clampToVisible, ATW_DESK_WORK_SEATS, isAtwDeskSeat } from './atwChoreography.js' // shared ATW seat planner (store and choreography must agree)
 import { AGENT_CARRY_FIELDS } from '../utils/statusFields.js'
 import {
   createDoorClaimState,
@@ -155,13 +155,13 @@ export function createPersistedState(state) {
     dailyBlockedLedger: ensureCurrentDailyBlockedLedger(state.dailyBlockedLedger),
   }
   for (const [id, a] of Object.entries(state.agents)) {
-    // Skip observed MAW members and session-carrying worktree agents. They are
+    // Skip observed ATW members and session-carrying worktree agents. They are
     // ephemeral — created per-session by applyExternalStatus, not present in
     // the static roster, and never restored by initAgents. Persisting them
     // bloats the localStorage snapshot and leaves orphaned entries after short
     // sessions end. The discriminator mirrors applyExternalStatus: a non-null
     // `session` field is ONLY ever set by the dynamic-creation branch.
-    if (a.session || a.mawMember) continue
+    if (a.session || a.atwMember) continue
     data.agents[id] = {
       // Don't persist status — it's transient, driven only by external hooks
       behavior: a.behavior,
@@ -534,10 +534,10 @@ function collectClaimedSpots(agents, excludeIds) {
 
 
 const initAgents = (mode) => {
-  // MAW mode: the four roster entries are STYLE TEMPLATES only — the stage is populated
-  // exclusively by dynamic applyMawSnapshot members (<key>~<base-role>), never by the
+  // ATW mode: the four roster entries are STYLE TEMPLATES only — the stage is populated
+  // exclusively by dynamic applyAtwSnapshot members (<key>~<base-role>), never by the
   // static characters themselves (source plan §4.1.1).
-  if (mode === 'maw') return {}
+  if (mode === 'atw') return {}
   const roster = characters[mode] || characters.agentcortex
   const agents = {}
   for (const c of roster) {
@@ -565,17 +565,17 @@ const initAgents = (mode) => {
   return agents
 }
 
-// ─── MAW snapshot members (multi-agent-workflow-office-animation §4.1.1) ───
-// Members arrive as opaque instance keys + one of the four MAW base roles. They render
-// as dynamic `<key>~<role>` agents styled by the maw roster; absent members are removed
+// ─── ATW snapshot members (agent-team-workflow-office-animation §4.1.1) ───
+// Members arrive as opaque instance keys + one of the four ATW base roles. They render
+// as dynamic `<key>~<role>` agents styled by the atw roster; absent members are removed
 // on every snapshot, an epoch bump is a full replace, and NO tool activity is fabricated
 // (status/label only — the bridge never reports tool calls).
-const MAW_ROSTER_BY_ID = new Map((characters.maw || []).map((c) => [c.id, c]))
-const MAW_WORK_BEHAVIOR = { manager: 'gantt-chart', 'decision-maker': 'whiteboard', executor: 'typing', reviewer: 'magnifier' }
+const ATW_ROSTER_BY_ID = new Map((characters.atw || []).map((c) => [c.id, c]))
+const ATW_WORK_BEHAVIOR = { manager: 'gantt-chart', 'decision-maker': 'whiteboard', executor: 'typing', reviewer: 'magnifier' }
 
-function mawBehavior(member) {
+function atwBehavior(member) {
   switch (member.status) {
-    case 'working': return MAW_WORK_BEHAVIOR[member.role] || 'typing'
+    case 'working': return ATW_WORK_BEHAVIOR[member.role] || 'typing'
     case 'planning': return 'gantt-chart'
     case 'blocked': return 'scratch-head'
     case 'awaiting-approval': return 'await-approval'
@@ -583,7 +583,7 @@ function mawBehavior(member) {
   }
 }
 
-function mawExpression(member) {
+function atwExpression(member) {
   if (member.status === 'done') return 'happy'
   if (member.status === 'blocked') return 'confused'
   return 'normal'
@@ -591,21 +591,21 @@ function mawExpression(member) {
 
 // Direct hydration bypasses the movement system, so its nominal seat pool must
 // satisfy the same furniture and visual-clearance rules as a walk destination.
-function mawSeatIsClear(seat, occupied, rect) {
+function atwSeatIsClear(seat, occupied, rect) {
   return seat && seat.x >= Math.max(24, rect.x1) && seat.x <= Math.min(778, rect.x2)
     && seat.y >= Math.max(64, rect.y1) && seat.y <= Math.min(500, rect.y2)
     && isOnFloor(seat.x, seat.y) && !isOnObstacle(seat.x, seat.y)
     && !occupied.some((other) => visuallyOverlapping(seat, other))
 }
 
-function mawCachedSeatCanStay(seat, occupied, rect) {
-  return mawSeatIsClear(seat, occupied, rect) && (isMawDeskSeat(seat)
-    || !MAW_DESK_WORK_SEATS.some((desk) => mawSeatIsClear(desk, occupied, rect)))
+function atwCachedSeatCanStay(seat, occupied, rect) {
+  return atwSeatIsClear(seat, occupied, rect) && (isAtwDeskSeat(seat)
+    || !ATW_DESK_WORK_SEATS.some((desk) => atwSeatIsClear(desk, occupied, rect)))
 }
 
-function freeMawSeat(preferred, occupied, rect) {
+function freeAtwSeat(preferred, occupied, rect) {
   const clamped = clampToVisible(clampToFloor(preferred))
-  if (mawSeatIsClear(clamped, occupied, rect)) return clamped
+  if (atwSeatIsClear(clamped, occupied, rect)) return clamped
   // Deterministic nearest free floor point; unlike avoidOverlap's random escape,
   // this assignment remains reproducible and is stamped for later choreography.
   let nearest = null
@@ -614,7 +614,7 @@ function freeMawSeat(preferred, occupied, rect) {
     for (let x = rect.x1 + 2; x <= rect.x2 - 2; x += 8) {
       const point = { x, y }
       const squared = (x - preferred.x) ** 2 + (y - preferred.y) ** 2
-      if (squared < distance && mawSeatIsClear(point, occupied, rect)) {
+      if (squared < distance && atwSeatIsClear(point, occupied, rect)) {
         nearest = point
         distance = squared
       }
@@ -627,13 +627,13 @@ function freeMawSeat(preferred, occupied, rect) {
 
 // CR-15: cross-session member↔work-seat bindings injected by the integration
 // layer (dashboard [project, task] or standalone workflow title — see
-// mawWorkSeatCache.js). The build-time workSeat stamp consults this BEFORE the
+// atwWorkSeatCache.js). The build-time workSeat stamp consults this BEFORE the
 // random scan, so reloading a viewed task mounts every figure at its
 // established desk instead of a freshly randomized one.
-let mawWorkSeatCache = new Map()
+let atwWorkSeatCache = new Map()
 
-function buildMawMember(member, seat, stale = false) {
-  const style = MAW_ROSTER_BY_ID.get(member.role) || {}
+function buildAtwMember(member, seat, stale = false) {
+  const style = ATW_ROSTER_BY_ID.get(member.role) || {}
   const agentId = `${member.id}~${member.role}`
   return {
     ...style,
@@ -643,8 +643,8 @@ function buildMawMember(member, seat, stale = false) {
     // Stale channel (producer lease expired): keep the honest status/label but drop
     // the active work animation — the figure rests, the stale banner explains why
     // (ADR-008 degrade-to-honest-neutral; plan: stale 停止活跃工作动画).
-    behavior: stale ? 'idle' : mawBehavior(member),
-    expression: stale ? 'normal' : mawExpression(member),
+    behavior: stale ? 'idle' : atwBehavior(member),
+    expression: stale ? 'normal' : atwExpression(member),
     bubble: member.label || null,
     status: member.status,
     returnHomeOnIdle: false,
@@ -655,8 +655,8 @@ function buildMawMember(member, seat, stale = false) {
     facing: 'down',
     inGroupEvent: false,
     groupTarget: null,
-    mawMember: true,
-    maw: {
+    atwMember: true,
+    atw: {
       key: member.id,
       role: member.role,
       round: member.round ?? null,
@@ -671,17 +671,17 @@ function buildMawMember(member, seat, stale = false) {
   }
 }
 
-function applyMawSnapshotImpl(s, envelope) {
-  if (s.mode !== 'maw' || !envelope || typeof envelope !== 'object') return {}
+function applyAtwSnapshotImpl(s, envelope) {
+  if (s.mode !== 'atw' || !envelope || typeof envelope !== 'object') return {}
   const snapshot = envelope.snapshot
   const stale = snapshot ? snapshot.quality === 'stale' : false
   const historical = envelope.dashboard_history === true && s.integration === 'dashboard'
   const recovering = s.integration === 'dashboard'
-    && (envelope.dashboard_recovery ?? 0) !== (s.mawMeta?.dashboard_recovery ?? 0)
+    && (envelope.dashboard_recovery ?? 0) !== (s.atwMeta?.dashboard_recovery ?? 0)
   const hydrating = s.integration === 'dashboard'
-    && (envelope.dashboard_hydration ?? 0) !== (s.mawMeta?.dashboard_hydration ?? 0)
+    && (envelope.dashboard_hydration ?? 0) !== (s.atwMeta?.dashboard_hydration ?? 0)
   const starting = s.integration === 'dashboard'
-    && (envelope.dashboard_opening ?? 0) !== (s.mawMeta?.dashboard_opening ?? 0)
+    && (envelope.dashboard_opening ?? 0) !== (s.atwMeta?.dashboard_opening ?? 0)
   const meta = {
     server_epoch: envelope.server_epoch ?? null,
     seq: envelope.seq ?? null,
@@ -708,28 +708,28 @@ function applyMawSnapshotImpl(s, envelope) {
   // Dashboard entry needs a determinate pre-start observation. Standalone
   // snapshots retain their existing default-seat entrance.
   const opening = starting || (!historical && s.integration !== 'dashboard'
-    && !Object.values(agents).some((a) => a?.mawMember))
+    && !Object.values(agents).some((a) => a?.atwMember))
   const openingTaken = new Set()
   const incomingIds = new Set((snapshot?.members || []).map((member) => `${member.id}~${member.role}`))
   const occupied = []
   const workBindings = new Map()
   for (const agent of Object.values(agents)) {
-    if (!agent?.mawMember || !incomingIds.has(agent.id)) continue
-    const rect = agent.maw?.role === 'manager' ? ZONE_FLOOR_RECTS.entrance : ZONE_FLOOR_RECTS.mainOffice
-    if (!mawSeatIsClear(agent.maw?.workSeat, occupied, rect)) continue
-    workBindings.set(agent.id, agent.maw.workSeat)
-    occupied.push(agent.maw.workSeat)
+    if (!agent?.atwMember || !incomingIds.has(agent.id)) continue
+    const rect = agent.atw?.role === 'manager' ? ZONE_FLOOR_RECTS.entrance : ZONE_FLOOR_RECTS.mainOffice
+    if (!atwSeatIsClear(agent.atw?.workSeat, occupied, rect)) continue
+    workBindings.set(agent.id, agent.atw.workSeat)
+    occupied.push(agent.atw.workSeat)
   }
   // Reserve every returning member before newcomers scan the random seat pool.
   // Snapshot order must never let a newcomer take a later member's cached desk.
   const returningMembers = [...(snapshot?.members || [])].sort((a, b) =>
-    Number(isMawDeskSeat(mawWorkSeatCache.get(b?.id))) - Number(isMawDeskSeat(mawWorkSeatCache.get(a?.id))))
+    Number(isAtwDeskSeat(atwWorkSeatCache.get(b?.id))) - Number(isAtwDeskSeat(atwWorkSeatCache.get(a?.id))))
   for (const member of returningMembers) {
-    if (!member || member.role === 'manager' || !MAW_ROSTER_BY_ID.has(member.role)) continue
+    if (!member || member.role === 'manager' || !ATW_ROSTER_BY_ID.has(member.role)) continue
     const id = `${member.id}~${member.role}`
     if (workBindings.has(id)) continue
-    const cached = mawWorkSeatCache.get(member.id)
-    if (!mawCachedSeatCanStay(cached, occupied, ZONE_FLOOR_RECTS.mainOffice)) continue
+    const cached = atwWorkSeatCache.get(member.id)
+    if (!atwCachedSeatCanStay(cached, occupied, ZONE_FLOOR_RECTS.mainOffice)) continue
     const seat = { ...cached }
     workBindings.set(id, seat)
     occupied.push(seat)
@@ -737,7 +737,7 @@ function applyMawSnapshotImpl(s, envelope) {
   const restingOccupied = []
   if (snapshot && Array.isArray(snapshot.members)) {
     for (const member of snapshot.members) {
-      if (!member || typeof member.id !== 'string' || !MAW_ROSTER_BY_ID.get(member.role)) continue
+      if (!member || typeof member.id !== 'string' || !ATW_ROSTER_BY_ID.get(member.role)) continue
       const agentId = `${member.id}~${member.role}`
       // CR-10: the WORK seat is stamped separately from the spawn seat — the
       // opening spawns everyone at the meeting room, but the seat nameplate
@@ -748,16 +748,16 @@ function applyMawSnapshotImpl(s, envelope) {
         // CR-15: a cached binding beats the random scan — a reloaded task mounts
         // the figure at its established desk. Manager keeps the gate
         // (workSeatFor pins it, and the cache never stores managers).
-        const cached = member.role === 'manager' ? null : mawWorkSeatCache.get(member.id)
-        if (cached && mawCachedSeatCanStay(cached, occupied, rect)) workSeat = { ...cached }
+        const cached = member.role === 'manager' ? null : atwWorkSeatCache.get(member.id)
+        if (cached && atwCachedSeatCanStay(cached, occupied, rect)) workSeat = { ...cached }
         for (let index = 0; index < 50 && !workSeat; index += 1) {
           const candidate = clampToVisible(clampToFloor(workSeatFor(member.role, index)))
-          if (mawSeatIsClear(candidate, occupied, rect)) {
+          if (atwSeatIsClear(candidate, occupied, rect)) {
             workSeat = candidate
             break
           }
         }
-        workSeat ??= freeMawSeat(workSeatFor(member.role, 0), occupied, rect)
+        workSeat ??= freeAtwSeat(workSeatFor(member.role, 0), occupied, rect)
         occupied.push(workSeat)
       }
       let spawnSeat
@@ -769,7 +769,7 @@ function applyMawSnapshotImpl(s, envelope) {
         && !(s.integration === 'dashboard' && !historical && snapshot.workflow && !snapshot.terminal)) {
         const assigned = restSeatFor(agentId, openingTaken)
         openingTaken.add(assigned.index)
-        spawnSeat = freeMawSeat(assigned.seat, restingOccupied, ZONE_FLOOR_RECTS.meetingRoom)
+        spawnSeat = freeAtwSeat(assigned.seat, restingOccupied, ZONE_FLOOR_RECTS.meetingRoom)
         restingOccupied.push(spawnSeat)
       } else {
         spawnSeat = workSeat
@@ -779,19 +779,19 @@ function applyMawSnapshotImpl(s, envelope) {
   }
   // Remove members absent from this snapshot (every submission is the FULL member set).
   for (const id of Object.keys(agents)) {
-    if (agents[id]?.mawMember && !desired.has(id)) delete agents[id]
+    if (agents[id]?.atwMember && !desired.has(id)) delete agents[id]
   }
   for (const [agentId, { member, seat, workSeat }] of desired) {
     const existing = agents[agentId]
-    const built = buildMawMember(member, seat, stale)
+    const built = buildAtwMember(member, seat, stale)
     // CR-10: the assigned work seat is stamped ONCE and stays stable across
     // snapshots — PixelOffice renders the seat nameplate from it.
-    built.maw.workSeat = { ...workSeat }
+    built.atw.workSeat = { ...workSeat }
     if (existing && !historical && !hydrating && !starting && !recovering) {
       // Preserve live motion state; refresh only the projected facts. While the
       // choreography owns a walk (inGroupEvent) its behavior/expression/bubble are
       // authoritative — a snapshot refresh must not reset the transit animation
-      // (mawChoreography restores the status animation on arrival).
+      // (atwChoreography restores the status animation on arrival).
       const preserved = existing.inGroupEvent && !recovering
         ? { behavior: existing.behavior, expression: existing.expression, bubble: existing.bubble }
         : {}
@@ -812,8 +812,8 @@ function applyMawSnapshotImpl(s, envelope) {
   }
   return {
     agents,
-    mawMeta: meta,
-    ...(!snapshot || stale || recovering || historical ? { mawHandoffMarker: null, mawHandoffFallbacks: [] } : {}),
+    atwMeta: meta,
+    ...(!snapshot || stale || recovering || historical ? { atwHandoffMarker: null, atwHandoffFallbacks: [] } : {}),
     ...(recovering || historical || hydrating || starting ? { doorTraffic: createDoorClaimState() } : {}),
   }
 }
@@ -834,14 +834,14 @@ export const useOfficeStore = create((set) => ({
     if (s.integration === 'dashboard' || !s.agents[id] || !Object.hasOwn(STATUS_COLORS, status)) return {}
     return { agents: { ...s.agents, [id]: { ...s.agents[id], status } } }
   }),
-  freezeMawSnapshot: (detail = 'client-sync-timeout') => set((s) => {
+  freezeAtwSnapshot: (detail = 'client-sync-timeout') => set((s) => {
     if (s.integration !== 'dashboard') return {}
     const agents = Object.fromEntries(Object.entries(s.agents).map(([id, agent]) => [id, {
       ...agent, behavior: 'idle', expression: 'normal', isMoving: false, inGroupEvent: false,
       targetPosition: { ...agent.position }, journeyTarget: null, groupTarget: null,
     }]))
-    return { agents, doorTraffic: createDoorClaimState(), mawHandoffMarker: null, mawHandoffFallbacks: [],
-      mawMeta: { ...s.mawMeta, quality: 'stale', quality_detail: detail } }
+    return { agents, doorTraffic: createDoorClaimState(), atwHandoffMarker: null, atwHandoffFallbacks: [],
+      atwMeta: { ...s.atwMeta, quality: 'stale', quality_detail: detail } }
   }),
   agents: initAgents(_mode),
   hour: new Date().getHours(),
@@ -962,18 +962,18 @@ export const useOfficeStore = create((set) => ({
         // desk (nightly soak catch 2026-06-10: an event participant standing 23px from a
         // non-participant at dev's chair for the whole event — a full visual stack).
         gt = avoidOverlap(clampToFloor(groupTarget), claimed)
-        // MAW zone rules bind the FINAL published target: avoidOverlap clamps to the
+        // ATW zone rules bind the FINAL published target: avoidOverlap clamps to the
         // floor, not to member zones, so it can side-step a walk target into the
         // entrance rect. The member band wins over non-overlap — fold it back after
         // the push (the manager is exempt: gate duty lives inside the entrance).
         const actor = s.agents[id]
-        if (actor.mawMember) {
+        if (actor.atwMember) {
           // Final-target bounds by WALK INTENT (the choreography declares it):
           // seat-return walks stay inside the meeting room (CR-1, however
           // crowded), free-roam walks inside the rest areas (CR-8), task walks
           // in the main-office band. The manager keeps its ZONE exemption but
           // every role gets the CR-9 visibility fold (review P2: clipped head).
-          if (actor.maw?.role === 'manager') gt = clampToVisible(gt)
+          if (actor.atw?.role === 'manager') gt = clampToVisible(gt)
           else if (zoneBound === 'meeting') gt = clampToMeetingZone(gt)
           else if (zoneBound === 'rest-areas') gt = clampToRestZone(gt)
           else gt = clampToMemberZone(gt)
@@ -1024,7 +1024,7 @@ export const useOfficeStore = create((set) => ({
     }),
 
   // `patch` lets the walk owner restore the status presentation in the same
-  // unlock (mawChoreography); single-argument callers keep the plain unlock.
+  // unlock (atwChoreography); single-argument callers keep the plain unlock.
   clearAgentGroupEvent: (id, patch) =>
     set((s) => {
       if (!s.agents[id]) return s
@@ -1442,11 +1442,11 @@ export const useOfficeStore = create((set) => ({
       ? {} : { observedActivity: next }
   }),
   externalStatus: {},          // { [agentId]: { status, task, label, expiresAt, reasonCode, activeFile, activeFileAt } }
-  // MAW snapshot projection meta (maw mode only): { server_epoch, seq, sampled_at, workflow, quality, quality_detail, terminal }.
+  // ATW snapshot projection meta (atw mode only): { server_epoch, seq, sampled_at, workflow, quality, quality_detail, terminal }.
   // Transient — never persisted.
-  mawMeta: null,
-  mawHandoffMarker: null,
-  mawHandoffFallbacks: [],
+  atwMeta: null,
+  atwHandoffMarker: null,
+  atwHandoffFallbacks: [],
   // AVO-106: pair-overlay — { a, b, file } when two distinct agents are co-EDITING the byte-identical
   // file (derived by officeLife from externalStatus), else null. PURE OVERLAY: the renderer draws a
   // faint desk-to-desk link; it NEVER moves an agent or touches status/behavior (R1 — a tracked desk
@@ -1956,15 +1956,15 @@ export const useOfficeStore = create((set) => ({
       }
     }),
 
-  // MAW snapshot projection (maw mode only). Each submission replaces the FULL member
+  // ATW snapshot projection (atw mode only). Each submission replaces the FULL member
   // set; a server-epoch change and a null snapshot are both full clears. Ignores the
   // legacy externalStatus pipeline entirely.
-  applyMawSnapshot: (envelope) => set((s) => applyMawSnapshotImpl(s, envelope)),
+  applyAtwSnapshot: (envelope) => set((s) => applyAtwSnapshotImpl(s, envelope)),
 
   // CR-15: inject the [project, task]-scoped seat association map (loaded by
-  // the integration layer from mawWorkSeatCache.js). Consumed by the build-time
+  // the integration layer from atwWorkSeatCache.js). Consumed by the build-time
   // workSeat stamp; replaces any previous injection wholesale.
-  setMawWorkSeatCache: (map) => { mawWorkSeatCache = map instanceof Map ? map : new Map() },
+  setAtwWorkSeatCache: (map) => { atwWorkSeatCache = map instanceof Map ? map : new Map() },
 
   // ─── Mood system ───
   mood: 'normal',  // normal | rushing | frustrated | stuck | smooth | intense | idle (transient, not persisted)

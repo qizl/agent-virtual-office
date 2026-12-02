@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useOfficeStore } from '../src/systems/store.js'
-import { startMawChoreography } from '../src/systems/mawChoreography.js'
-import { mawHandoffId } from '../src/inference/dashboardSnapshot.js'
+import { startAtwChoreography } from '../src/systems/atwChoreography.js'
+import { atwHandoffId } from '../src/inference/dashboardSnapshot.js'
 
 const devTask = { seq: 1, round: 1, type: 'dev', source_ref: 'executor-1/task-001.json', ref_task: null }
 const reviewTask = { seq: 2, round: 1, type: 'review', source_ref: 'reviewer-1/task-002.json', ref_task: devTask.source_ref }
 const edge = {
-  id: mawHandoffId('submission', 'executor-one', 'reviewer-one', devTask.source_ref, reviewTask.source_ref),
+  id: atwHandoffId('submission', 'executor-one', 'reviewer-one', devTask.source_ref, reviewTask.source_ref),
   kind: 'submission', sender_member_id: 'executor-one', recipient_member_id: 'reviewer-one',
   source_task: devTask.source_ref, target_task: reviewTask.source_ref,
 }
 
 function snapshot({ seq, sourceStatus = 'working', handoffs = [], handoffState = 'complete', reviewerStatus = 'planning', members, roleHandoffs, terminal = null }) {
   return {
-    schema: 'avo.maw-snapshot/1', sampled_at: seq * 1000, workflow: 'develop', quality: 'ok', quality_detail: null,
+    schema: 'avo.atw-snapshot/1', sampled_at: seq * 1000, workflow: 'develop', quality: 'ok', quality_detail: null,
     terminal, role_handoffs: roleHandoffs, assignment_state: 'assigned', handoff_state: handoffState, handoffs,
     members: members ?? [
       { id: 'executor-one', role: 'executor', status: sourceStatus, label: 'Executor One', detail: null, round: 1,
@@ -32,13 +32,13 @@ function extraMember(id, role, task, status = 'planning') {
 }
 
 function submission(sender, recipient, source, target) {
-  return { id: mawHandoffId('submission', sender, recipient, source.source_ref, target.source_ref),
+  return { id: atwHandoffId('submission', sender, recipient, source.source_ref, target.source_ref),
     kind: 'submission', sender_member_id: sender, recipient_member_id: recipient,
     source_task: source.source_ref, target_task: target.source_ref }
 }
 
 function apply(seq, options = {}) {
-  useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq, dashboard_hydration: 1, dashboard_recovery: 0,
+  useOfficeStore.getState().applyAtwSnapshot({ server_epoch: 1, seq, dashboard_hydration: 1, dashboard_recovery: 0,
     dashboard_opening: 0, snapshot: snapshot({ seq, ...options }) })
 }
 
@@ -79,7 +79,7 @@ describe('live factual handoff choreography', () => {
   beforeEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
     vi.useFakeTimers()
-    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null, mawHandoffMarker: null, mawHandoffFallbacks: [], isPaused: false, reducedMotion: false })
+    useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null, atwHandoffMarker: null, atwHandoffFallbacks: [], isPaused: false, reducedMotion: false })
   })
   afterEach(() => {
     while (walkerUnsubs.length) walkerUnsubs.shift()()
@@ -89,7 +89,7 @@ describe('live factual handoff choreography', () => {
   it('uses the exact submitted developer and reviewer, faces them during a three-second conversation, then returns them', async () => {
     apply(1)
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     const before = useOfficeStore.getState().agents['executor-one~executor'].position
     apply(2)
     apply(3, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
@@ -119,9 +119,9 @@ describe('live factual handoff choreography', () => {
   it('sends review results back from the reviewer to the referenced developer', async () => {
     apply(1)
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2)
-    const result = { id: mawHandoffId('review-result', 'reviewer-one', 'executor-one', reviewTask.source_ref, devTask.source_ref),
+    const result = { id: atwHandoffId('review-result', 'reviewer-one', 'executor-one', reviewTask.source_ref, devTask.source_ref),
       kind: 'review-result', sender_member_id: 'reviewer-one',
       recipient_member_id: 'executor-one', source_task: reviewTask.source_ref, target_task: devTask.source_ref }
     apply(3, { handoffs: [result], reviewerStatus: 'done' })
@@ -137,7 +137,7 @@ describe('live factual handoff choreography', () => {
   it('deduplicates repeated facts and cancels a stale pair without losing a blocked status', async () => {
     apply(1)
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2)
     apply(3, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
     await vi.advanceTimersByTimeAsync(1000)
@@ -156,7 +156,7 @@ describe('live factual handoff choreography', () => {
   it('freezes the conversation clock while the office is paused', async () => {
     apply(1)
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2)
     apply(3, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
     await vi.advanceTimersByTimeAsync(1000)
@@ -176,7 +176,7 @@ describe('live factual handoff choreography', () => {
   it('does not time out a handoff while physical walks are paused', async () => {
     apply(1)
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2)
     useOfficeStore.setState({ isPaused: true })
     apply(3, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
@@ -194,7 +194,7 @@ describe('live factual handoff choreography', () => {
 
   it('does not replay existing interactions on Dashboard hydration', () => {
     apply(1, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2, { sourceStatus: 'awaiting-approval', handoffs: [edge] })
     expect(useOfficeStore.getState().agents['executor-one~executor'].inGroupEvent).toBe(false)
     expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(false)
@@ -207,7 +207,7 @@ describe('live factual handoff choreography', () => {
     const members = [...snapshot({ seq: 1 }).members, extraMember('reviewer-two', 'reviewer', laterReview)]
     apply(1, { members })
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2, { members })
     apply(3, { members, handoffs: [edge, nextEdge] })
 
@@ -243,7 +243,7 @@ describe('live factual handoff choreography', () => {
       extraMember('executor-two', 'executor', secondDev, 'working'), extraMember('reviewer-two', 'reviewer', secondReview)]
     apply(1, { members })
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2, { members })
     apply(3, { members, handoffs: [edge, secondEdge] })
     const pairIds = ['executor-one~executor', 'reviewer-one~reviewer', 'executor-two~executor', 'reviewer-two~reviewer']
@@ -261,7 +261,7 @@ describe('live factual handoff choreography', () => {
     const base = snapshot({ seq: 1, sourceStatus: 'awaiting-approval' }).members
     apply(1, { members: base.filter((member) => member.id !== 'reviewer-one') })
     installWalker()
-    const cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    const cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
     apply(2, { members: base.filter((member) => member.id !== 'reviewer-one') })
     const unavailable = base.map((member) => member.id === 'reviewer-one' ? { ...member, terminate: 'initialized' } : member)
     apply(3, { members: unavailable, handoffs: [edge] })
@@ -294,10 +294,10 @@ describe('role-file result handoffs', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.spyOn(Math, 'random').mockReturnValue(0.99)
-    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', agents: {}, mawMeta: null,
-      mawHandoffMarker: null, mawHandoffFallbacks: [], isPaused: false, reducedMotion: false })
+    useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', agents: {}, atwMeta: null,
+      atwHandoffMarker: null, atwHandoffFallbacks: [], isPaused: false, reducedMotion: false })
     installWalker()
-    cleanup = startMawChoreography(useOfficeStore, { resumeCurrent: true })
+    cleanup = startAtwChoreography(useOfficeStore, { resumeCurrent: true })
   })
   afterEach(() => {
     cleanup()
@@ -310,13 +310,13 @@ describe('role-file result handoffs', () => {
     apply(2, { roleHandoffs: windowFor([]) })
     apply(3, { roleHandoffs: windowFor([roleResult]) })
     let state = useOfficeStore.getState()
-    expect(state.mawHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'submitted' })
+    expect(state.atwHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'submitted' })
     expect(state.agents['manager-one~manager'].inGroupEvent).toBe(true)
     expect(state.agents['executor-one~executor'].inGroupEvent).toBe(true)
     const consumed = { ...roleResult, consumed_at: '1970-01-01T00:00:02.500500Z' }
     apply(4, { roleHandoffs: windowFor([consumed]), terminal: 'completed' })
     state = await travelThroughConversation()
-    expect(state.mawHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'consumed' })
+    expect(state.atwHandoffMarker).toMatchObject({ result_id: roleResult.result_id, phase: 'consumed' })
     expect(state.agents['manager-one~manager'].behavior).toBe('chat')
     await vi.advanceTimersByTimeAsync(4000)
     apply(5, { roleHandoffs: windowFor([consumed]), terminal: 'completed' })
@@ -334,7 +334,7 @@ describe('role-file result handoffs', () => {
     expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(true)
     apply(7, { roleHandoffs: windowFor([], ['new-duty']) })
     expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
-    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
+    expect(useOfficeStore.getState().atwHandoffMarker).toBeNull()
     await vi.advanceTimersByTimeAsync(1000)
     expect(useOfficeStore.getState().agents['manager-one~manager'].behavior).not.toBe('chat')
   })
@@ -347,7 +347,7 @@ describe('role-file result handoffs', () => {
     const conflict = { ...roleResult, submitted_at: new Date(4500).toISOString() }
     apply(5, { roleHandoffs: windowFor([conflict]) })
     expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
-    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
+    expect(useOfficeStore.getState().atwHandoffMarker).toBeNull()
     apply(6, { roleHandoffs: windowFor([roleResult]) })
     expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
     await vi.advanceTimersByTimeAsync(1000)
@@ -361,11 +361,11 @@ describe('role-file result handoffs', () => {
       submitted_at: new Date(2800).toISOString(), consumed_at: new Date(2900).toISOString(),
     }
     apply(3, { roleHandoffs: windowFor([second, roleResult], [roleResult.duty_id, second.duty_id]) })
-    expect(useOfficeStore.getState().mawHandoffMarker?.result_id).toBe(roleResult.result_id)
-    expect(useOfficeStore.getState().mawHandoffFallbacks).toEqual([expect.objectContaining({ result_id: second.result_id, phase: 'consumed' })])
+    expect(useOfficeStore.getState().atwHandoffMarker?.result_id).toBe(roleResult.result_id)
+    expect(useOfficeStore.getState().atwHandoffFallbacks).toEqual([expect.objectContaining({ result_id: second.result_id, phase: 'consumed' })])
     expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(false)
     await vi.advanceTimersByTimeAsync(4300)
-    expect(useOfficeStore.getState().mawHandoffMarker?.result_id).toBe(second.result_id)
+    expect(useOfficeStore.getState().atwHandoffMarker?.result_id).toBe(second.result_id)
     expect(useOfficeStore.getState().agents['reviewer-one~reviewer'].inGroupEvent).toBe(true)
   })
 
@@ -383,7 +383,7 @@ describe('role-file result handoffs', () => {
 
   function shownRolePhases() {
     const state = useOfficeStore.getState()
-    return Object.fromEntries([state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+    return Object.fromEntries([state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean)
       .map((marker) => [marker.result_id, marker.phase]))
   }
 
@@ -392,7 +392,7 @@ describe('role-file result handoffs', () => {
     const observed = new Map()
     const chatted = new Map()
     const unsubscribe = useOfficeStore.subscribe((state, previous) => {
-      const markers = [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      const markers = [state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean)
       expect(markers.length).toBeLessThanOrEqual(3)
       expect(new Set(markers.map((marker) => marker.result_id)).size).toBe(markers.length)
       for (const marker of markers) {
@@ -438,7 +438,7 @@ describe('role-file result handoffs', () => {
     const visible = new Set()
     const walks = []
     const unsubscribe = useOfficeStore.subscribe((state, previous) => {
-      const markers = [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      const markers = [state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean)
       for (const marker of markers) {
         expect(marker.phase).toBe('consumed')
         visible.add(marker.result_id)
@@ -446,8 +446,8 @@ describe('role-file result handoffs', () => {
       expect(markers.length).toBeLessThanOrEqual(3)
       expect(new Set(markers.map((marker) => marker.result_id)).size).toBe(markers.length)
       for (const agent of Object.values(state.agents)) {
-        if (agent.maw?.role === 'executor' && agent.behavior === 'chat' && previous.agents[agent.id]?.behavior !== 'chat') {
-          walks.push(agent.maw.key)
+        if (agent.atw?.role === 'executor' && agent.behavior === 'chat' && previous.agents[agent.id]?.behavior !== 'chat') {
+          walks.push(agent.atw.key)
         }
       }
     })
@@ -456,7 +456,7 @@ describe('role-file result handoffs', () => {
       apply(2, { members, roleHandoffs: windowFor([], dutyIds) })
       for (let seq = 3; seq < 15; seq += 1) {
         apply(seq, { members: finalMembers, terminal: 'completed', roleHandoffs: windowFor(received, dutyIds) })
-        expect(useOfficeStore.getState().mawMeta.terminal).toBe('completed')
+        expect(useOfficeStore.getState().atwMeta.terminal).toBe('completed')
         expect(Object.values(useOfficeStore.getState().agents).every((agent) => agent.status === 'done')).toBe(true)
         await vi.advanceTimersByTimeAsync(2000)
       }
@@ -544,7 +544,7 @@ describe('role-file result handoffs', () => {
     apply(4, { members, terminal, roleHandoffs: windowFor([later, received], dutyIds) })
     await vi.advanceTimersByTimeAsync(1000)
     const state = useOfficeStore.getState()
-    expect(state.mawHandoffMarker).toMatchObject({ result_id: later.result_id, phase: 'consumed' })
+    expect(state.atwHandoffMarker).toMatchObject({ result_id: later.result_id, phase: 'consumed' })
     expect(state.agents['executor-2~executor'].inGroupEvent).toBe(false)
     expect(state.agents['manager-one~manager'].behavior).not.toBe('chat')
   })
@@ -557,16 +557,16 @@ describe('role-file result handoffs', () => {
     apply(3, finalFrame)
     const markers = () => {
       const state = useOfficeStore.getState()
-      return [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean).map((marker) => marker.result_id)
+      return [state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean).map((marker) => marker.result_id)
     }
     const baseline = markers()
     expect(baseline).toHaveLength(3)
     apply(4, finalFrame)
     await vi.advanceTimersByTimeAsync(6000)
     expect(markers()).toEqual(baseline)
-    useOfficeStore.getState().freezeMawSnapshot()
+    useOfficeStore.getState().freezeAtwSnapshot()
     expect(markers()).toEqual([])
-    useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq: 5, dashboard_hydration: 1, dashboard_recovery: 1,
+    useOfficeStore.getState().applyAtwSnapshot({ server_epoch: 1, seq: 5, dashboard_hydration: 1, dashboard_recovery: 1,
       snapshot: snapshot({ seq: 5, ...finalFrame }) })
     apply(6, finalFrame)
     await vi.advanceTimersByTimeAsync(6000)
@@ -578,7 +578,7 @@ describe('role-file result handoffs', () => {
     const { members, events, dutyIds } = burst()
     const displayedIds = () => {
       const state = useOfficeStore.getState()
-      return [state.mawHandoffMarker, ...state.mawHandoffFallbacks].filter(Boolean)
+      return [state.atwHandoffMarker, ...state.atwHandoffFallbacks].filter(Boolean)
         .map((marker) => marker.result_id)
     }
     useOfficeStore.setState({ reducedMotion: true })
@@ -590,9 +590,9 @@ describe('role-file result handoffs', () => {
     await vi.advanceTimersByTimeAsync(200)
     expect(displayedIds()).toContain(events[2].result_id)
     expect(Object.values(useOfficeStore.getState().agents).some((agent) => agent.inGroupEvent)).toBe(false)
-    useOfficeStore.getState().freezeMawSnapshot()
+    useOfficeStore.getState().freezeAtwSnapshot()
     expect(displayedIds()).toEqual([])
-    useOfficeStore.getState().applyMawSnapshot({ server_epoch: 1, seq: 4, dashboard_hydration: 1, dashboard_recovery: 1,
+    useOfficeStore.getState().applyAtwSnapshot({ server_epoch: 1, seq: 4, dashboard_hydration: 1, dashboard_recovery: 1,
       snapshot: snapshot({ seq: 4, members, roleHandoffs: windowFor(events, dutyIds) }) })
     const baseline = displayedIds()
     expect(baseline).toHaveLength(3)
@@ -605,9 +605,9 @@ describe('role-file result handoffs', () => {
     apply(2, { roleHandoffs: windowFor([]) })
     const consumed = { ...roleResult, consumed_at: new Date(2700).toISOString() }
     apply(3, { roleHandoffs: windowFor([consumed]) })
-    expect(useOfficeStore.getState().mawHandoffMarker).toMatchObject({ phase: 'consumed' })
+    expect(useOfficeStore.getState().atwHandoffMarker).toMatchObject({ phase: 'consumed' })
     expect(useOfficeStore.getState().agents['manager-one~manager'].inGroupEvent).toBe(false)
-    useOfficeStore.getState().freezeMawSnapshot()
-    expect(useOfficeStore.getState().mawHandoffMarker).toBeNull()
+    useOfficeStore.getState().freezeAtwSnapshot()
+    expect(useOfficeStore.getState().atwHandoffMarker).toBeNull()
   })
 })

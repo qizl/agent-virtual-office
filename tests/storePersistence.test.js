@@ -80,11 +80,11 @@ describe('createPersistedState', () => {
     expect({ ...persistedA, _savedAt: 0 }).toEqual({ ...persistedB, _savedAt: 0 })
   })
 
-  it('excludes MAW runtime members and their moving positions while retaining static office state', () => {
+  it('excludes ATW runtime members and their moving positions while retaining static office state', () => {
     const staticAgent = { behavior: 'idle', expression: 'normal', position: { x: 30, y: 40 }, facing: 'down' }
     const state = { agents: {
       qa: staticAgent,
-      'member1~executor': { ...staticAgent, mawMember: true, position: { x: 600, y: 200 } },
+      'member1~executor': { ...staticAgent, atwMember: true, position: { x: 600, y: 200 } },
     } }
     const before = createPersistedState(state)
     const after = createPersistedState({ ...state, agents: { ...state.agents,

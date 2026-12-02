@@ -119,7 +119,7 @@ export function getPlatformConfig(platform, integration = null) {
  */
 export function detectProjectMode() {
   if (typeof window === 'undefined') return 'agentcortex'
-  if (detectIntegrationConfig().integration === 'dashboard') return 'maw'
+  if (detectIntegrationConfig().integration === 'dashboard') return 'atw'
   // In browser context, we rely on URL params or config
   const params = new URLSearchParams(window.location.search)
   const mode = params.get('mode')

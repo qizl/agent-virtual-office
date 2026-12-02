@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
 import { scanAndMerge, getSessionStats, resolveProjectRoot } from './src/server/scanSessions.mjs'
 import { startAntigravityWatcher } from './src/server/antigravityWatcher.mjs'
-import { createMawStatus } from './src/server/mawStatus.mjs'
+import { createAtwStatus } from './src/server/atwStatus.mjs'
 // AVO-146: replaced inline normalizePost copy with the canonical src module.
 // This also fixes the #52 divergence: the old inline copy dropped agents with
 // invalid status; the canonical src module coerces them to 'idle' instead.
@@ -606,9 +606,9 @@ function serveStatic(req, res) {
 // ─── HTTP server ──────────────────────────────────────────────────────────────
 const SERVER_START = Date.now()
 
-// Isolated MAW snapshot channel (avo.maw-snapshot/1) — memory only, never the
-// office-status file. Explicit-start bridge pushes; ?mode=maw clients consume.
-const mawChannel = createMawStatus({ token: apiToken })
+// Isolated ATW snapshot channel (avo.atw-snapshot/1) — memory only, never the
+// office-status file. Explicit-start bridge pushes; ?mode=atw clients consume.
+const atwChannel = createAtwStatus({ token: apiToken })
 
 const server = http.createServer((req, res) => {
   // Swallow client-abort / ECONNRESET so they don't crash the process.
@@ -632,13 +632,13 @@ const server = http.createServer((req, res) => {
   // req/res 'error' listeners above do not catch a synchronous throw in the listener body.
   const url = safeParseUrl(req.url)
   if (!url) { res.statusCode = 400; return res.end('Bad Request') }
-  // Isolated MAW snapshot channel — mount-shaped for the connect-style middleware.
+  // Isolated ATW snapshot channel — mount-shaped for the connect-style middleware.
   // The 404 `next` is mandatory: the middleware's unknown-path branch calls next(),
   // and this raw http.createServer stack has no follow-up handler — without it an
-  // unauthenticated GET /api/maw/<unknown> would throw and kill the process.
-  if (url.pathname.startsWith('/api/maw/')) {
-    req.url = url.pathname.slice('/api/maw'.length) + (url.search || '')
-    return mawChannel.middleware(req, res, () => { res.statusCode = 404; res.end('Not Found') })
+  // unauthenticated GET /api/atw/<unknown> would throw and kill the process.
+  if (url.pathname.startsWith('/api/atw/')) {
+    req.url = url.pathname.slice('/api/atw'.length) + (url.search || '')
+    return atwChannel.middleware(req, res, () => { res.statusCode = 404; res.end('Not Found') })
   }
   if (url.pathname === '/api/status') return handleStatus(req, res)
   if (url.pathname === '/api/status/stream') {
@@ -836,9 +836,9 @@ function gracefulShutdown(signal) {
   // (SSE responses are never-ending — without this, close() hangs until the 10s hard-exit)
   for (const c of [...sseClients]) { try { c.end() } catch {} }
   sseClients.clear()
-  // MAW SSE streams live in the channel's own client set — same never-ending
+  // ATW SSE streams live in the channel's own client set — same never-ending
   // response problem; ending them here (not on 'exit') breaks the wait cycle.
-  mawChannel.stop()
+  atwChannel.stop()
 
   server.close((err) => {
     if (err) { console.error('  Server close error:', err.message); process.exit(1) }
@@ -865,7 +865,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 // (PM2, taskkill, nssm kill the process without emitting SIGTERM).
 process.on('exit', () => {
   antigravityWatcher.stop()
-  mawChannel.stop()
+  atwChannel.stop()
   try { _watcherHandle?.close() } catch {}
   try { if (_watchDebounce) clearTimeout(_watchDebounce) } catch {}
 })

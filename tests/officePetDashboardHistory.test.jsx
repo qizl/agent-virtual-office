@@ -15,7 +15,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   harness.effects = []
   harness.state = { officePet: true, reducedMotion: false, mood: 'normal', externalStatus: {},
-    agents: {}, activeEvent: null, sceneScale: 1, petType: 'cat', integration: 'dashboard', mawMeta: null }
+    agents: {}, activeEvent: null, sceneScale: 1, petType: 'cat', integration: 'dashboard', atwMeta: null }
 })
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 
@@ -27,7 +27,7 @@ function renderPet() {
 
 describe('Historical office pet', () => {
   it('keeps historical pets stationary without a wandering timer or CSS glide', () => {
-    harness.state.mawMeta = { dashboard_history: true }
+    harness.state.atwMeta = { dashboard_history: true }
     const pet = renderPet()
     expect(pet.html).toContain('data-office-pet="wander"')
     expect(pet.html).not.toContain('transition:transform')

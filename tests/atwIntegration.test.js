@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { envelopeIsNewer } from '../src/inference/mawIntegration.js'
+import { envelopeIsNewer } from '../src/inference/atwIntegration.js'
 
 // (server_epoch, seq) total order: delayed bootstrap GETs must never overwrite
 // newer SSE state, and envelopes from a previous server lifetime (lower epoch)

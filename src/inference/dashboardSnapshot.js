@@ -185,12 +185,12 @@ function fnv64(value) {
   return hash.toString(16).padStart(16, '0')
 }
 
-export function mawHandoffId(kind, sender, recipient, source, target) {
+export function atwHandoffId(kind, sender, recipient, source, target) {
   const signature = `${kind}|${sender}|${recipient}|${source}|${target}`
   return `${fnv64(signature)}${fnv64(`handoff:${signature}`)}`
 }
 
-export function validateMawTaskIdentity(task, role) {
+export function validateAtwTaskIdentity(task, role) {
   if (!exactKeys(task, ['seq', 'round', 'type', 'source_ref', 'ref_task'])
     || !integer(task.seq) || task.seq < 1 || !integer(task.round) || task.round < 1
     || !TASK_KINDS.includes(task.type) || !taskRef(task.source_ref) || (task.ref_task !== null && !taskRef(task.ref_task))) return false
@@ -198,18 +198,18 @@ export function validateMawTaskIdentity(task, role) {
   return (!role || source[1] === role) && source[2] === String(task.seq).padStart(3, '0')
 }
 
-export function validateMawHandoff(handoff, members) {
+export function validateAtwHandoff(handoff, members) {
   if (!exactKeys(handoff, ['id', 'kind', 'sender_member_id', 'recipient_member_id', 'source_task', 'target_task'])
     || typeof handoff.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(handoff.id)
     || !['submission', 'review-result'].includes(handoff.kind)) return false
   const sender = members.find((member) => member.id === handoff.sender_member_id)
   const recipient = members.find((member) => member.id === handoff.recipient_member_id)
-  if (!sender || !recipient || sender === recipient || !validateMawTaskIdentity(sender.current_task, sender.role)
-    || !validateMawTaskIdentity(recipient.current_task, recipient.role)) return false
+  if (!sender || !recipient || sender === recipient || !validateAtwTaskIdentity(sender.current_task, sender.role)
+    || !validateAtwTaskIdentity(recipient.current_task, recipient.role)) return false
   const source = sender.current_task
   const target = recipient.current_task
   if (source.source_ref !== handoff.source_task || target.source_ref !== handoff.target_task || source.round !== target.round) return false
-  if (handoff.id !== mawHandoffId(handoff.kind, sender.id, recipient.id, source.source_ref, target.source_ref)) return false
+  if (handoff.id !== atwHandoffId(handoff.kind, sender.id, recipient.id, source.source_ref, target.source_ref)) return false
   return handoff.kind === 'submission'
     ? ['executor', 'decision-maker'].includes(sender.role) && recipient.role === 'reviewer'
       && source.type === 'dev' && target.type === 'review' && target.ref_task === source.source_ref
@@ -217,16 +217,16 @@ export function validateMawHandoff(handoff, members) {
       && source.type === 'review' && target.type === 'dev' && source.ref_task === target.source_ref
 }
 
-export function validateMawInteractionFields(snapshot) {
+export function validateAtwInteractionFields(snapshot) {
   if (snapshot.assignment_state !== undefined && !['unassigned', 'assigned', 'unknown'].includes(snapshot.assignment_state)) return false
   if (snapshot.execution_state !== undefined && !['not-started', 'started', 'unknown'].includes(snapshot.execution_state)) return false
   if (snapshot.handoff_state !== undefined && !['complete', 'unavailable'].includes(snapshot.handoff_state)) return false
   for (const member of snapshot.members) {
-    if (member.current_task !== undefined && member.current_task !== null && !validateMawTaskIdentity(member.current_task, member.role)) return false
+    if (member.current_task !== undefined && member.current_task !== null && !validateAtwTaskIdentity(member.current_task, member.role)) return false
     if (!nullableEnum(member.handoff_pending, ['missing', 'conflict', 'not-ready', 'incomplete'])) return false
   }
   if (snapshot.handoffs !== undefined && (!Array.isArray(snapshot.handoffs) || snapshot.handoffs.length > 200
-    || snapshot.handoffs.some((edge) => !validateMawHandoff(edge, snapshot.members))
+    || snapshot.handoffs.some((edge) => !validateAtwHandoff(edge, snapshot.members))
     || new Set(snapshot.handoffs.map((edge) => edge.id)).size !== snapshot.handoffs.length
     || new Set(snapshot.handoffs.map((edge) => `${edge.kind}|${edge.source_task}|${edge.target_task}`)).size !== snapshot.handoffs.length
     || (snapshot.handoffs.length > 0 && snapshot.handoff_state !== 'complete'))) return false
@@ -235,7 +235,7 @@ export function validateMawInteractionFields(snapshot) {
 
 export function validateDashboardSnapshot(s) {
   if (s === null) return true
-  if (!object(s) || s.schema !== 'avo.maw-snapshot/1' || !integer(s.sampled_at)) return false
+  if (!object(s) || s.schema !== 'avo.atw-snapshot/1' || !integer(s.sampled_at)) return false
   if (!['ok', 'degraded', 'stale'].includes(s.quality) || !nullableString(s.workflow, 200)
     || !nullableString(s.quality_detail, 64) || !nullableEnum(s.terminal, ['cancelled', 'completed', 'completed-with-findings'])) return false
   if (!Array.isArray(s.members) || s.members.length > 50) return false
@@ -250,7 +250,7 @@ export function validateDashboardSnapshot(s) {
       || (m.stalled !== undefined && typeof m.stalled !== 'boolean')) return false
     seen.add(m.id)
   }
-  return validateMawInteractionFields(s) && new TextEncoder().encode(JSON.stringify(s)).byteLength <= MAX_SNAPSHOT_BYTES
+  return validateAtwInteractionFields(s) && new TextEncoder().encode(JSON.stringify(s)).byteLength <= MAX_SNAPSHOT_BYTES
 }
 
 /** Validate before advancing the ordering/freshness cursor. */

@@ -593,7 +593,7 @@ describe('AgentInspector — planning status', () => {
 // browser); here the markup contract and the focus helpers are pinned with a tiny fake document.
 describe('AgentInspector focus path (AVO-213)', () => {
   it('anchors the clicked replay actor to its displayed position after seeking', async () => {
-    const playback = { integration: 'dashboard', mawMeta: { dashboard_history: true } }
+    const playback = { integration: 'dashboard', atwMeta: { dashboard_history: true } }
     const first = await renderInspectorWithMocks({
       ...playback,
       dashboardHistoryPresentation: { agents: { dev: { position: { x: 535, y: 250 } } } },

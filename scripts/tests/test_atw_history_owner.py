@@ -1,10 +1,10 @@
-"""History integration against an explicitly supplied, disposable MAW plugin.
+"""History integration against an explicitly supplied, disposable ATW plugin.
 
-Set MAW_HISTORY_TEST_PLUGIN_ROOT to a complete plugin snapshot whose projection
+Set ATW_HISTORY_TEST_PLUGIN_ROOT to a complete plugin snapshot whose projection
 and history files equal this checkout. Run each test in a fresh Python process
-with MAW_HISTORY_IMPORT_ORDER=history-first or projection-first. The foreign
+with ATW_HISTORY_IMPORT_ORDER=history-first or projection-first. The foreign
 execution test intentionally invalidates that process's source authority.
-Finish/cancel tests use MAW_HISTORY_TEST_CASE_ROOT for one disposable runtime;
+Finish/cancel tests use ATW_HISTORY_TEST_CASE_ROOT for one disposable runtime;
 run publication, member confirmation, then close in separate bounded processes.
 Synthetic native metadata proves local owner contracts, not host acceptance.
 """
@@ -36,31 +36,31 @@ def inventory(root):
             for path in root.rglob("*") if path.is_file()}
 
 
-@unittest.skipUnless(os.environ.get("MAW_HISTORY_TEST_PLUGIN_ROOT"),
-                     "requires an explicit disposable current MAW plugin snapshot")
+@unittest.skipUnless(os.environ.get("ATW_HISTORY_TEST_PLUGIN_ROOT"),
+                     "requires an explicit disposable current ATW plugin snapshot")
 class OwnerHistoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.plugin = Path(os.environ["MAW_HISTORY_TEST_PLUGIN_ROOT"]).resolve()
-        cls.scripts = cls.plugin / "skills/multi-agent-workflow/scripts"
+        cls.plugin = Path(os.environ["ATW_HISTORY_TEST_PLUGIN_ROOT"]).resolve()
+        cls.scripts = cls.plugin / "skills/agent-team-workflow/scripts"
         source = Path(__file__).resolve().parents[1]
-        for name in ("maw_projection.py", "maw_history.py"):
+        for name in ("atw_projection.py", "atw_history.py"):
             if (cls.scripts / name).read_bytes() != (source / name).read_bytes():
                 raise AssertionError("integration snapshot differs from AVO source: " + name)
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(cls.plugin / "python"), str(cls.scripts), str(cls.scripts / "tests")]
         from aiekit._source_loader import authority
         cls.authority = authority
-        order = os.environ.get("MAW_HISTORY_IMPORT_ORDER", "projection-first")
+        order = os.environ.get("ATW_HISTORY_IMPORT_ORDER", "projection-first")
         if order not in {"projection-first", "history-first"}:
             raise AssertionError("unknown import order")
-        first, second = (("maw_projection", "maw_history") if order == "projection-first"
-                         else ("maw_history", "maw_projection"))
+        first, second = (("atw_projection", "atw_history") if order == "projection-first"
+                         else ("atw_history", "atw_projection"))
         importlib.import_module(first)
         importlib.import_module(second)
-        cls.history = importlib.import_module("maw_history")
-        cls.projection = importlib.import_module("maw_projection")
-        cls.maw = importlib.import_module("maw")
+        cls.history = importlib.import_module("atw_history")
+        cls.projection = importlib.import_module("atw_projection")
+        cls.atw = importlib.import_module("atw")
         cls.workflow = importlib.import_module("workflow")
         cls.sessions = importlib.import_module("session_state")
         cls.codex = importlib.import_module("codex_sessions")
@@ -70,7 +70,7 @@ class OwnerHistoryTests(unittest.TestCase):
         from test_n13_projection import current_fixture
         root, temporary = make_repo()
         self.addCleanup(temporary.cleanup)
-        case_root = os.environ.get("MAW_HISTORY_TEST_CASE_ROOT")
+        case_root = os.environ.get("ATW_HISTORY_TEST_CASE_ROOT")
         if case_root:
             persistent = Path(case_root).resolve()
             persistent.mkdir(parents=True, exist_ok=False)
@@ -94,25 +94,25 @@ class OwnerHistoryTests(unittest.TestCase):
                                           now="2026-11-13T00:00:00+00:00")
             if role != "manager-1":
                 value = self.sessions.confirm(value, now="2026-11-13T00:00:00+00:00")
-            self.maw.dump_atomic(directory / role / self.sessions.FILENAME, value)
+            self.atw.dump_atomic(directory / role / self.sessions.FILENAME, value)
         self.codex.validate_manifest(manifest)
-        self.maw.dump_atomic(directory / "task.json", manifest)
+        self.atw.dump_atomic(directory / "task.json", manifest)
         if case_root:
             (root.parent / "history-case.json").write_text(
-                json.dumps({"schema": "avo.maw-history-test-case/1", "task": directory.name}) + "\n",
+                json.dumps({"schema": "avo.atw-history-test-case/1", "task": directory.name}) + "\n",
                 encoding="utf-8")
         return root, directory
 
     def resume_fixture(self):
-        case_root = os.environ.get("MAW_HISTORY_TEST_CASE_ROOT")
+        case_root = os.environ.get("ATW_HISTORY_TEST_CASE_ROOT")
         if not case_root:
             self.skipTest("requires a separately prepared disposable runtime")
         persistent = Path(case_root).resolve()
         saved = json.loads((persistent / "history-case.json").read_bytes())
-        self.assertEqual("avo.maw-history-test-case/1", saved["schema"])
+        self.assertEqual("avo.atw-history-test-case/1", saved["schema"])
         self.assertRegex(saved["task"], self.projection.TASK_ID_RE)
         root = persistent / "project"
-        directory = root / self.maw.RUNTIME_REL / saved["task"]
+        directory = root / self.atw.RUNTIME_REL / saved["task"]
         self.enterContext(mock.patch.object(Path, "home", return_value=persistent / "native-home"))
         self.enterContext(mock.patch.dict(os.environ, CODEX_THREAD_ID="fixture-manager", CODEX_SESSION_ID=""))
         self.workflow.load_workflow(root, directory)
@@ -126,25 +126,25 @@ class OwnerHistoryTests(unittest.TestCase):
                       key=lambda value: value["expected_revision"])
 
     def confirm_members(self, root, directory):
-        manifest = self.maw.load_manifest(root, directory.name)[1]
-        for role in self.maw.team_roles(manifest):
+        manifest = self.atw.load_manifest(root, directory.name)[1]
+        for role in self.atw.team_roles(manifest):
             native_id = manifest["members"][role]["thread_id"]
             args = SimpleNamespace(task_id=directory.name, role=role, agent="codex", session=native_id,
                                    note_file=None, continue_run=False)
             with mock.patch.dict(os.environ, CODEX_THREAD_ID=native_id, CODEX_SESSION_ID=""), \
                     contextlib.redirect_stdout(io.StringIO()):
-                self.maw.cmd_confirm_terminate(root, args)
+                self.atw.cmd_confirm_terminate(root, args)
             self.assertTrue(self.sessions.confirmed_termination(directory, manifest, role,
-                            self.maw.load_terminate(directory / role)[1]))
+                            self.atw.load_terminate(directory / role)[1]))
             self.assertEqual(("completed", "exited"),
-                tuple(self.maw.read_json(directory / role / self.sessions.FILENAME)[key]
+                tuple(self.atw.read_json(directory / role / self.sessions.FILENAME)[key]
                       for key in ("status", "phase")))
 
     def publish_finish(self, root, directory):
-        manifest = self.maw.load_manifest(root, directory.name)[1]
+        manifest = self.atw.load_manifest(root, directory.name)[1]
         state = self.workflow.load_workflow(root, directory)[1]
-        with self.maw.workflow_transition_lock(directory, root=root):
-            self.maw.publish_finish_terminations(root, directory, manifest, "codex", "fixture-manager",
+        with self.atw.workflow_transition_lock(directory, root=root):
+            self.atw.publish_finish_terminations(root, directory, manifest, "codex", "fixture-manager",
                                                 "Finish the disposable history contract", state=state)
         request = self.operations(directory)[-1]
         self.assertEqual("finish-request", request["action"]["action"])
@@ -153,16 +153,16 @@ class OwnerHistoryTests(unittest.TestCase):
         return request
 
     def close_finish(self, root, directory):
-        manifest = self.maw.load_manifest(root, directory.name)[1]
+        manifest = self.atw.load_manifest(root, directory.name)[1]
         state = self.workflow.load_workflow(root, directory)[1]
-        for role in self.maw.team_roles(manifest):
+        for role in self.atw.team_roles(manifest):
             self.assertTrue(self.sessions.confirmed_termination(directory, manifest, role,
-                            self.maw.load_terminate(directory / role)[1]))
-        with self.maw.workflow_transition_lock(directory, root=root):
-            operation, _, _, _, _ = self.maw._finish_close_operation(
+                            self.atw.load_terminate(directory / role)[1]))
+        with self.atw.workflow_transition_lock(directory, root=root):
+            operation, _, _, _, _ = self.atw._finish_close_operation(
                 directory, state, manifest, self.workflow, "codex", "fixture-manager")
             self.workflow.record_operation(directory, operation)
-            self.maw.replay_operation_postimages(directory, operation, manifest, state, self.workflow)
+            self.atw.replay_operation_postimages(directory, operation, manifest, state, self.workflow)
         # This exercises real journal producers; it does not claim delivery or
         # native acceptance for a disposable workflow with incomplete nodes.
         return operation
@@ -183,8 +183,8 @@ class OwnerHistoryTests(unittest.TestCase):
         self.assertNotIn("operation-history-incomplete", result["warnings"])
         self.assertTrue(result["complete"], result["warnings"])
         self.assertEqual(terminal != "cancelled", result["eligible"])
-        self.assertEqual("maw.manifest/10", close["action"]["manifest"]["schema"])
-        self.assertEqual("maw.workflow/4", close["action"]["workflow"]["schema"])
+        self.assertEqual("atw.manifest/10", close["action"]["manifest"]["schema"])
+        self.assertEqual("atw.workflow/4", close["action"]["workflow"]["schema"])
 
     def test_canonical_import_read_then_freeze_and_engine_advance(self):
         root, directory = self.fixture()
@@ -196,10 +196,10 @@ class OwnerHistoryTests(unittest.TestCase):
         self.assertIs(self.history.projection, self.projection)
         self.assertIs(reader, self.projection.read_json_capped)
         self.authority.require_module(self.projection)
-        manifest = self.maw.load_manifest(root, directory.name)[1]
+        manifest = self.atw.load_manifest(root, directory.name)[1]
         revision = state["revision"]
-        with self.maw.workflow_transition_lock(directory, root=root):
-            self.maw.engine_advance(root, directory, manifest, state, self.workflow,
+        with self.atw.workflow_transition_lock(directory, root=root):
+            self.atw.engine_advance(root, directory, manifest, state, self.workflow,
                                     directory / "workflow.json", "codex", "fixture-manager", max_steps=1)
         self.assertGreater(self.workflow.load_workflow(root, directory)[1]["revision"], revision)
         # A second new freeze after the history read must use the same loaded
@@ -226,7 +226,7 @@ class OwnerHistoryTests(unittest.TestCase):
         root, directory = self.fixture()
         args = SimpleNamespace(await_confirmations=False)
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stopped:
-            self.maw.cancel_workflow_v3(root, directory.name, "codex", "fixture-manager",
+            self.atw.cancel_workflow_v3(root, directory.name, "codex", "fixture-manager",
                                         "Cancel the disposable history contract", args)
         self.assertEqual(3, stopped.exception.code)
         request = self.operations(directory)[-1]
@@ -243,7 +243,7 @@ class OwnerHistoryTests(unittest.TestCase):
         request = self.operations(directory)[0]
         args = SimpleNamespace(await_confirmations=False)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.maw.cancel_workflow_v3(root, directory.name, "codex", "fixture-manager",
+            self.atw.cancel_workflow_v3(root, directory.name, "codex", "fixture-manager",
                                         "Cancel the disposable history contract", args)
         close = self.operations(directory)[-1]
         self.assert_history(root, directory, request, close, "cancelled")
@@ -257,7 +257,7 @@ class OwnerHistoryTests(unittest.TestCase):
             damaged["postimages"][field]["unexpected"] = True
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.history._validate_operation(damaged, damaged["op_id"] + ".json", state)
-        for field, schema in (("workflow.json", "maw.workflow/5"), ("task.json", "maw.manifest/11")):
+        for field, schema in (("workflow.json", "atw.workflow/5"), ("task.json", "atw.manifest/11")):
             damaged = copy.deepcopy(request)
             damaged["postimages"][field]["schema"] = schema
             damaged["writes"][field]["after"] = self.history._written_digest(damaged["postimages"][field])
@@ -271,7 +271,7 @@ class OwnerHistoryTests(unittest.TestCase):
         damaged["writes"]["context/session-monitor.json"]["after"] = self.history._written_digest(delta["postimage"])
         path = directory / "context/operations" / (damaged["op_id"] + ".json")
         self.addCleanup(path.write_bytes, path.read_bytes())
-        self.maw.dump_atomic(path, damaged)
+        self.atw.dump_atomic(path, damaged)
         before = inventory(root.parent)
         result = self.read(root, directory)
         self.assertEqual(before, inventory(root.parent))
@@ -321,12 +321,12 @@ class OwnerHistoryTests(unittest.TestCase):
 
     def test_unknown_observed_contracts_are_rejected_without_writes(self):
         root, directory = self.fixture()
-        for name, schema in (("task.json", "maw.manifest/11"), ("workflow.json", "maw.workflow/5")):
+        for name, schema in (("task.json", "atw.manifest/11"), ("workflow.json", "atw.workflow/5")):
             path = directory / name
             original = path.read_bytes()
             value = json.loads(original)
             value["schema"] = schema
-            self.maw.dump_atomic(path, value)
+            self.atw.dump_atomic(path, value)
             before = inventory(root.parent)
             with self.subTest(schema=schema), self.assertRaises(self.history.BridgeError) as error:
                 self.read(root, directory)
@@ -336,13 +336,13 @@ class OwnerHistoryTests(unittest.TestCase):
 
     def test_foreign_duplicate_projection_execution_still_invalidates_authority(self):
         root, directory = self.fixture()
-        spec = importlib.util.spec_from_file_location("foreign_projection_execution", self.scripts / "maw_projection.py")
+        spec = importlib.util.spec_from_file_location("foreign_projection_execution", self.scripts / "atw_projection.py")
         foreign = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(foreign)
         from aiekit._source_loader import SourceLoadError
         with self.assertRaises(SourceLoadError):
             self.authority.require_module(self.projection)
-        with self.assertRaises(self.maw.MawError) as error:
+        with self.assertRaises(self.atw.AtwError) as error:
             self.workflow.load_workflow(root, directory)
         self.assertEqual("controlled-reentry-required-code-changed", error.exception.code)
 

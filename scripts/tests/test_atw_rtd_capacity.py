@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from scripts import maw_history as history
+from scripts import atw_history as history
 
 class RuntimeCapacityTests(unittest.TestCase):
     def test_legal_operation_above_two_mb_and_unrelated_reader_refusal(self):
@@ -19,7 +19,7 @@ class RuntimeCapacityTests(unittest.TestCase):
             path.unlink();path.symlink_to(other)
             with self.assertRaises(history.BridgeError):history._read_history_input(path)
     def test_hot_listener_uses_one_mib_in_standalone_reader(self):
-        from scripts import maw_projection as projection
+        from scripts import atw_projection as projection
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp).resolve()/projection.RUNTIME_REL/'fixture/manager-1/context/listener-state.json'
             path.parent.mkdir(parents=True);path.write_bytes(b'x'*1_180_000)
@@ -27,11 +27,11 @@ class RuntimeCapacityTests(unittest.TestCase):
             self.assertIsNone(value);self.assertEqual('input-too-large',reason)
 
     def test_optional_listener_schema_compatibility_and_unknown(self):
-        from scripts import maw_projection as projection
+        from scripts import atw_projection as projection
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp).resolve();relative='manager-1/context/listener-state.json'
             path=root/relative;path.parent.mkdir(parents=True)
-            for schema in ('maw.listener-state/1','maw.listener-state/2','maw.listener-state/999'):
+            for schema in ('atw.listener-state/1','atw.listener-state/2','atw.listener-state/999'):
                 path.write_text(json.dumps({'schema':schema,'updated_at':'2026-11-10T00:00:00Z'}))
                 value,reason,token=projection.optional_listener_observation(root,relative)
                 self.assertIn('sha256',token)
@@ -40,7 +40,7 @@ class RuntimeCapacityTests(unittest.TestCase):
                 else:self.assertIsNone(reason);self.assertEqual(schema,value['schema'])
 
     def test_optional_listener_link_and_corruption_are_stable_sanitized_tokens(self):
-        from scripts import maw_projection as projection
+        from scripts import atw_projection as projection
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp).resolve();relative='manager-1/context/listener-state.json'
             path=root/relative;path.parent.mkdir(parents=True)

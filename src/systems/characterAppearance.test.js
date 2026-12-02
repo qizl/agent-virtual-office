@@ -58,7 +58,7 @@ describe('resolvePixelRole', () => {
     ['decision-maker', 'arch'],
     ['executor', 'dev'],
     ['reviewer', 'qa'],
-  ])('gives a MAW %s a distinct reviewed appearance and gait', (role, expected) => {
+  ])('gives an ATW %s a distinct reviewed appearance and gait', (role, expected) => {
     const pixelRole = resolvePixelRole(`registered-member~${role}`)
     expect(pixelRole).toBe(expected)
     expect(Object.keys(PIXEL_V1_PACK.roles[pixelRole].views).filter(view => view.startsWith('walk-side-'))).toHaveLength(4)

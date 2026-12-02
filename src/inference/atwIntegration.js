@@ -1,15 +1,15 @@
-// mawIntegration.js — dedicated client channel for ?mode=maw (plan §4.1.2/§4.1.3).
+// atwIntegration.js — dedicated client channel for ?mode=atw (plan §4.1.2/§4.1.3).
 //
-// In maw mode this is the ONLY status source: the default SSE/poll/hash/postMessage/
+// In atw mode this is the ONLY status source: the default SSE/poll/hash/postMessage/
 // BroadcastChannel/global channels are never wired (startStatusIntegration gates before
 // them). Each server envelope carries { server_epoch, seq, snapshot }; stale deliveries
 // are neutralized by the (epoch, seq) order in envelopeIsNewer, and the store's
-// applyMawSnapshot treats every accepted snapshot as the FULL member set.
+// applyAtwSnapshot treats every accepted snapshot as the FULL member set.
 
 import { detectIntegrationConfig } from '../systems/platformDetect'
 import { startDashboardIntegration } from './dashboardIntegration.js'
-import { startMawChoreography } from '../systems/mawChoreography.js'
-import { loadWorkSeatCache, saveWorkSeatCache } from '../systems/mawWorkSeatCache.js'
+import { startAtwChoreography } from '../systems/atwChoreography.js'
+import { loadWorkSeatCache, saveWorkSeatCache } from '../systems/atwWorkSeatCache.js'
 
 const POLL_INTERVAL_MS = 2000
 const SSE_RETRY_MS = 30_000
@@ -29,11 +29,11 @@ export function envelopeIsNewer(envelope, lastKey) {
   return epoch > lastKey[0] || (epoch === lastKey[0] && seq >= lastKey[1])
 }
 
-export function startMawIntegration(store) {
+export function startAtwIntegration(store) {
   const config = detectIntegrationConfig()
   if (config.integration === 'dashboard') return startDashboardIntegration(store, config)
   let torn = false
-  // CR-15: standalone ?mode=maw keys the seat-association cache by the workflow
+  // CR-15: standalone ?mode=atw keys the seat-association cache by the workflow
   // title — the only stable task identity this mode sees. The title arrives
   // with the first beat, so the cache is (re)injected into the store BEFORE the
   // members are built, and every choreographer binding is persisted back under
@@ -44,9 +44,9 @@ export function startMawIntegration(store) {
   const persistSeatBindings = () => {
     if (!seatCacheWorkflow) return
     clearTimeout(seatSaveTimer)
-    seatSaveTimer = setTimeout(() => saveWorkSeatCache('maw', seatCacheWorkflow, Object.fromEntries(seatBindings)), 300)
+    seatSaveTimer = setTimeout(() => saveWorkSeatCache('atw', seatCacheWorkflow, Object.fromEntries(seatBindings)), 300)
   }
-  const choreographyCleanup = startMawChoreography(store, {
+  const choreographyCleanup = startAtwChoreography(store, {
     onWorkSeatBound(memberKey, seat) {
       seatBindings.set(memberKey, { ...seat })
       persistSeatBindings()
@@ -67,11 +67,11 @@ export function startMawIntegration(store) {
     const title = typeof envelope?.snapshot?.workflow === 'string' ? envelope.snapshot.workflow : null
     if (title && title !== seatCacheWorkflow) {
       seatCacheWorkflow = title
-      const cached = loadWorkSeatCache('maw', title)
+      const cached = loadWorkSeatCache('atw', title)
       seatBindings = new Map(cached || [])
-      store.getState().setMawWorkSeatCache?.(cached)
+      store.getState().setAtwWorkSeatCache?.(cached)
     }
-    store.getState().applyMawSnapshot(envelope)
+    store.getState().applyAtwSnapshot(envelope)
   }
 
   function startPolling() {
@@ -80,7 +80,7 @@ export function startMawIntegration(store) {
     const poll = async () => {
       if (torn) return
       try {
-        const res = await fetch('/api/maw/status', { headers: { Accept: 'application/json' } })
+        const res = await fetch('/api/atw/status', { headers: { Accept: 'application/json' } })
         if (res.ok) applyEnvelope(await res.json())
       } catch { /* unreachable office — keep the empty/stale state, retry on the next tick */ }
       pollTimer = setTimeout(poll, POLL_INTERVAL_MS)
@@ -91,8 +91,8 @@ export function startMawIntegration(store) {
   function startSse() {
     if (torn || typeof window === 'undefined' || typeof EventSource === 'undefined') return startPolling()
     source = 'sse'
-    eventSource = new EventSource('/api/maw/status/stream')
-    eventSource.addEventListener('maw', (event) => {
+    eventSource = new EventSource('/api/atw/status/stream')
+    eventSource.addEventListener('atw', (event) => {
       try {
         applyEnvelope(JSON.parse(event.data))
       } catch { /* malformed frame — the next snapshot corrects it */ }
@@ -127,7 +127,7 @@ export function startMawIntegration(store) {
   ;(async () => {
     if (torn) return
     try {
-      const res = await fetch('/api/maw/status', { headers: { Accept: 'application/json' } })
+      const res = await fetch('/api/atw/status', { headers: { Accept: 'application/json' } })
       if (res.ok) applyEnvelope(await res.json())
     } catch { /* server may not be up yet; SSE/poll retries cover it */ }
   })()

@@ -1,5 +1,5 @@
-// mawChoreography.js — member walk choreography for the MAW view (plan:
-// multi-agent-workflow-office-animation-choreography-2026-10-22).
+// atwChoreography.js — member walk choreography for the ATW view (plan:
+// agent-team-workflow-office-animation-choreography-2026-10-22).
 //
 // This is a SYSTEM rule, not a mock feature: it is driven purely by snapshot
 // status transitions, so real bridge data and the mock producer animate the
@@ -9,12 +9,12 @@
 // a lock release (clearAgentGroupEvent + status presentation) — a walk that
 // never releases would pin the transit animation onto the member forever.
 //
-// Position rules (plan §5.1, multi-agent-workflow-office-animation-choreography):
+// Position rules (plan §5.1, agent-team-workflow-office-animation-choreography):
 //   - default rest seats: the meeting room — member-id hash maps to MEETING_CHAIRS,
 //     overflow fills the free floor below the meeting table (still inside the
 //     meeting-room rect); the bottom rooms are wander scenery, NEVER seats;
 //   - manager working seat = the gate booth (100, 80);
-//   - other members' working seats = the main-office MAW desks (+ a 56-seat
+//   - other members' working seats = the main-office ATW desks (+ a 56-seat
 //     unique overflow pool);
 //   - handover: when a member reaches awaiting-approval the member returns to
 //     their STABLE work seat immediately (the manager's serial queue coordinates
@@ -27,8 +27,8 @@
 //     push a member back in.
 
 import { MEETING_CHAIRS, HOME_POSITIONS, ZONE_FLOOR_RECTS, clampToFloor, calcFacing } from './movementSystem.js'
-import { recordedTimeMicros, validateMawHandoff } from '../inference/dashboardSnapshot.js'
-import { handoffApproachPoint, roleHandoffMeetingPoints } from './mawHandoff.js'
+import { recordedTimeMicros, validateAtwHandoff } from '../inference/dashboardSnapshot.js'
+import { handoffApproachPoint, roleHandoffMeetingPoints } from './atwHandoff.js'
 
 export const MANAGER_GATE = { x: 100, y: 80 }
 const HANDOVER_DWELL_MS = 3000
@@ -44,7 +44,7 @@ export const STAGGER_MS = 600
 
 /** Fisher–Yates shuffle of the launch-slot deck (Math.random seam, mocked in
  * tests for deterministic order assertions). */
-export function mawLaunchDelays(count, random = Math.random) {
+export function atwLaunchDelays(count, random = Math.random) {
   const order = Array.from({ length: count }, (_, i) => i)
   for (let i = order.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1))
@@ -65,7 +65,7 @@ const ARRIVE_EPSILON_PX = 8 // "arrived" = the figure physically reached its pub
 // rule (plan §4.2 non-goal): lounge/research are wander scenery, never seats.
 const WANDER_RECTS = [ZONE_FLOOR_RECTS.meetingRoom, ZONE_FLOOR_RECTS.lounge, ZONE_FLOOR_RECTS.research].filter(Boolean)
 
-export const MAW_ROLE_WORK_BEHAVIOR = { manager: 'gantt-chart', 'decision-maker': 'whiteboard', executor: 'typing', reviewer: 'magnifier' }
+export const ATW_ROLE_WORK_BEHAVIOR = { manager: 'gantt-chart', 'decision-maker': 'whiteboard', executor: 'typing', reviewer: 'magnifier' }
 
 const ENTRANCE_RECT = { x1: 0, y1: 0, x2: 598, y2: 148 }
 
@@ -139,7 +139,7 @@ for (let row = 0; row < 5; row++) {
     GENERATED_EXTRA_WORK_SEATS.push({ x: 40 + col * 55, y: 200 + row * 45 })
   }
 }
-export const MAW_EXTRA_WORK_SEATS = [...HAND_EXTRA_WORK_SEATS, ...GENERATED_EXTRA_WORK_SEATS]
+export const ATW_EXTRA_WORK_SEATS = [...HAND_EXTRA_WORK_SEATS, ...GENERATED_EXTRA_WORK_SEATS]
 
 // CR-3/CR-10 work-seat clusters: geographic desk GROUPS. Roles are assigned to
 // groups RANDOMLY on every page load (CR-3 随机分配), and each role's members
@@ -155,8 +155,8 @@ const WORK_BLOCKS = {
   row2: [{ x: 260, y: 264 }, { x: 140, y: 264 }],
   corner: [{ x: 140, y: 384 }],
 }
-export const MAW_DESK_WORK_SEATS = Object.values(WORK_BLOCKS).flat()
-export const isMawDeskSeat = (seat) => !!seat && MAW_DESK_WORK_SEATS.some((desk) => desk.x === seat.x && desk.y === seat.y)
+export const ATW_DESK_WORK_SEATS = Object.values(WORK_BLOCKS).flat()
+export const isAtwDeskSeat = (seat) => !!seat && ATW_DESK_WORK_SEATS.some((desk) => desk.x === seat.x && desk.y === seat.y)
 const ROLE_WORK_CLUSTERS = (() => {
   const shuffle = (list) => {
     // `list` may be an ARRAY OF ARRAYS (desk groups) — copy deeply; a naive
@@ -182,7 +182,7 @@ const ROLE_WORK_CLUSTERS = (() => {
 const ROLE_WORK_DESKS = Object.fromEntries(Object.entries(ROLE_WORK_CLUSTERS).map(([role, cluster]) => {
   if (role === 'manager') return [role, []]
   const distance = (desk) => Math.min(...cluster.map((seat) => (seat.x - desk.x) ** 2 + (seat.y - desk.y) ** 2))
-  const remaining = MAW_DESK_WORK_SEATS.filter((desk) => !cluster.some((seat) => seatKey(seat) === seatKey(desk)))
+  const remaining = ATW_DESK_WORK_SEATS.filter((desk) => !cluster.some((seat) => seatKey(seat) === seatKey(desk)))
     .sort((a, b) => distance(a) - distance(b))
   return [role, [...cluster, ...remaining]]
 }))
@@ -196,8 +196,8 @@ export function workSeatFor(role, perRoleCount) {
   if (perRoleCount < cluster.length) return { ...cluster[perRoleCount] }
   // Clamp only as a defensive bound — a valid snapshot (≤ 50 members) can never
   // exhaust the cluster + overflow pool, so no two members ever share a seat.
-  const index = Math.min(perRoleCount - cluster.length, MAW_EXTRA_WORK_SEATS.length - 1)
-  return { ...MAW_EXTRA_WORK_SEATS[Math.max(0, index)] }
+  const index = Math.min(perRoleCount - cluster.length, ATW_EXTRA_WORK_SEATS.length - 1)
+  return { ...ATW_EXTRA_WORK_SEATS[Math.max(0, index)] }
 }
 
 /** True when a walk target would break a member's zone rules. */
@@ -274,7 +274,7 @@ export function behaviorFor(member) {
   if (member.status === 'awaiting-approval') return 'await-approval'
   if (member.status === 'blocked') return 'scratch-head'
   if (member.status === 'planning') return 'gantt-chart'
-  if (member.status === 'working') return MAW_ROLE_WORK_BEHAVIOR[member.role] || 'typing'
+  if (member.status === 'working') return ATW_ROLE_WORK_BEHAVIOR[member.role] || 'typing'
   return 'idle'
 }
 
@@ -303,7 +303,7 @@ export function wanderCandidates({ members, workingSince, restingSince, now = Da
     if (!agent) continue
     // CR-6: a WORKING manager never wanders (gate duty). CR-8: once ALL work is
     // completed (freeRoam) the manager joins the rest-area free-for-all too.
-    if (!freeRoam && agent.maw?.role === 'manager') continue
+    if (!freeRoam && agent.atw?.role === 'manager') continue
     if (agent.isMoving || agent.journeyTarget || agent.inGroupEvent) continue
     const working = agent.status === 'working' || agent.status === 'planning'
     const resting = agent.status === 'idle' || agent.status === 'done'
@@ -332,7 +332,7 @@ export function planChoreography({ prevPhase, members, workSeatsByMember = new M
   const actions = []
   let slotDeck = null
   const takeLaunchDelay = () => {
-    if (!slotDeck) slotDeck = mawLaunchDelays(members.length)
+    if (!slotDeck) slotDeck = atwLaunchDelays(members.length)
     return slotDeck.shift()
   }
   const assignWork = (member) => {
@@ -342,11 +342,11 @@ export function planChoreography({ prevPhase, members, workSeatsByMember = new M
     const base = HOME_POSITIONS[member.role]
     if (base && !occupiedWorkSeats.has(seatKey(base))) seat = { ...base }
     else {
-      for (const candidate of MAW_EXTRA_WORK_SEATS) {
+      for (const candidate of ATW_EXTRA_WORK_SEATS) {
         if (!occupiedWorkSeats.has(seatKey(candidate))) { seat = { ...candidate }; break }
       }
     }
-    if (!seat) seat = { ...MAW_EXTRA_WORK_SEATS[0] } // unreachable for valid snapshots
+    if (!seat) seat = { ...ATW_EXTRA_WORK_SEATS[0] } // unreachable for valid snapshots
     occupiedWorkSeats.add(seatKey(seat))
     workSeatsByMember.set(member.id, seat)
     return seat
@@ -397,7 +397,7 @@ export function planChoreography({ prevPhase, members, workSeatsByMember = new M
  * Create the running choreography controller. Returns a cleanup function.
  * `store` is the zustand office store.
  */
-export function startMawChoreography(store, { resumeCurrent = false, workSeatCache = null, onWorkSeatBound = null, roleResultKeys = new Map() } = {}) {
+export function startAtwChoreography(store, { resumeCurrent = false, workSeatCache = null, onWorkSeatBound = null, roleResultKeys = new Map() } = {}) {
   let torn = false
   // CR-15: cross-session member↔work-seat bindings for this [project, task].
   // The cache only ever SEEDS an allocation; corrupted or colliding entries are
@@ -405,7 +405,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   const seatCache = workSeatCache instanceof Map ? workSeatCache : null
   // Callers supplying a cache seed the store before its next roster build;
   // geometry and whole-roster reservation stay authoritative there.
-  if (seatCache) store.getState().setMawWorkSeatCache?.(seatCache)
+  if (seatCache) store.getState().setAtwWorkSeatCache?.(seatCache)
   const notifyWorkSeatBound = typeof onWorkSeatBound === 'function' ? onWorkSeatBound : null
   const prevPhase = {}
   const prevHandover = new Map()
@@ -429,7 +429,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   let lastSeenTerminal = false
   let lastRecovery = 0 // Dashboard-only observation baseline; standalone replay remains unchanged
   let lastHydration = 0
-  let lastOpening = resumeCurrent ? store.getState().mawMeta?.dashboard_opening ?? 0 : 0
+  let lastOpening = resumeCurrent ? store.getState().atwMeta?.dashboard_opening ?? 0 : 0
   let prevPostDesk = null // null = not yet observed; true = the team stands by at desks (CR-11)
   let standbySweepSeq = 0 // latest standby sweep — older sweeps' callbacks void themselves
   const pendingRelocation = new Map() // agentId -> { workflowActive } — deferred relocations for mid-walk members
@@ -549,7 +549,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const s = store.getState()
     const a = s.agents[agentId]
     if (!a) return
-    const pseudo = { id: agentId, role: a.maw?.role, status: a.status }
+    const pseudo = { id: agentId, role: a.atw?.role, status: a.status }
     s.clearAgentGroupEvent(agentId, {
       behavior: behaviorFor(pseudo),
       expression: a.status === 'done' ? 'happy' : a.status === 'blocked' ? 'confused' : 'normal',
@@ -623,11 +623,11 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   /** Stable work seat for a member: assigned ONCE, never recomputed from live counts.
    * Delegates to workSeatFor (spare-desk mapping included) so the walk target and the
    * CR-10 nameplate share ONE assignment; the binding is written back to the agent's
-   * maw.workSeat stamp (PixelOffice reads it). */
+   * atw.workSeat stamp (PixelOffice reads it). */
   function stableWorkSeat(member) {
     const bound = workSeatsByMember.get(member.id)
     if (bound) return bound
-    const role = member.maw?.role ?? member.role
+    const role = member.atw?.role ?? member.role
     if (role === 'manager') return MANAGER_GATE // the gate booth is the manager's work seat
     // Scan the role's cluster seats first, then the overflow pool, and take the
     // FIRST seat not claimed by a CURRENT member — count-based indexes collide
@@ -639,26 +639,26 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     }
     // The store already validated/reserved cached bindings for the whole roster.
     // Never replace that authoritative stamp with an unchecked stale cache entry.
-    const cached = seatCache?.get(member.maw?.key ?? member.id)
-    const existingSeat = member.maw?.workSeat
+    const cached = seatCache?.get(member.atw?.key ?? member.id)
+    const existingSeat = member.atw?.workSeat
     let seat = existingSeat && !claimed.has(seatKey(existingSeat)) ? { ...existingSeat } : null
     if (!seat) {
       seat = cached && !claimed.has(seatKey(cached)) ? { ...cached } : null
     }
-    for (const candidate of [...(ROLE_WORK_DESKS[role] ?? []), ...MAW_EXTRA_WORK_SEATS]) {
+    for (const candidate of [...(ROLE_WORK_DESKS[role] ?? []), ...ATW_EXTRA_WORK_SEATS]) {
       if (seat) break
       if (claimed.has(seatKey(candidate))) continue
       seat = { ...candidate }
       break
     }
-    if (!seat) seat = { ...MAW_EXTRA_WORK_SEATS[0] } // exhausted — pack (valid snapshots ≤ 50 ≤ seats)
+    if (!seat) seat = { ...ATW_EXTRA_WORK_SEATS[0] } // exhausted — pack (valid snapshots ≤ 50 ≤ seats)
     workSeatsByMember.set(member.id, seat)
     // Write the authoritative binding back so the nameplate follows the walk target.
     const agent = store.getState().agents[member.id]
-    if (agent && JSON.stringify(agent.maw?.workSeat ?? {}) !== JSON.stringify(seat)) {
-      store.setState({ agents: { ...store.getState().agents, [member.id]: { ...agent, maw: { ...agent.maw, workSeat: { ...seat } } } } })
+    if (agent && JSON.stringify(agent.atw?.workSeat ?? {}) !== JSON.stringify(seat)) {
+      store.setState({ agents: { ...store.getState().agents, [member.id]: { ...agent, atw: { ...agent.atw, workSeat: { ...seat } } } } })
     }
-    notifyWorkSeatBound?.(member.maw?.key ?? member.id, seat)
+    notifyWorkSeatBound?.(member.atw?.key ?? member.id, seat)
     return seat
   }
 
@@ -679,17 +679,17 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   }
 
   function factualHandoffs(state) {
-    if (state.mawMeta?.quality === 'stale' || state.mawMeta?.terminal != null
-      || state.mawMeta?.handoff_state !== 'complete') return new Map()
-    const agents = Object.values(state.agents).filter((a) => a?.mawMember)
-    const facts = agents.map((a) => ({ id: a.maw?.key, role: a.maw?.role, current_task: a.maw?.current_task }))
+    if (state.atwMeta?.quality === 'stale' || state.atwMeta?.terminal != null
+      || state.atwMeta?.handoff_state !== 'complete') return new Map()
+    const agents = Object.values(state.agents).filter((a) => a?.atwMember)
+    const facts = agents.map((a) => ({ id: a.atw?.key, role: a.atw?.role, current_task: a.atw?.current_task }))
     const resolved = new Map()
-    for (const edge of state.mawMeta?.handoffs ?? []) {
-      if (!validateMawHandoff(edge, facts)) continue
-      const sender = agents.find((a) => a.maw.key === edge.sender_member_id)
-      const recipient = agents.find((a) => a.maw.key === edge.recipient_member_id)
-      if (!sender || !recipient || sender.maw.terminate || recipient.maw.terminate) continue
-      const tasks = [sender.maw.current_task, recipient.maw.current_task]
+    for (const edge of state.atwMeta?.handoffs ?? []) {
+      if (!validateAtwHandoff(edge, facts)) continue
+      const sender = agents.find((a) => a.atw.key === edge.sender_member_id)
+      const recipient = agents.find((a) => a.atw.key === edge.recipient_member_id)
+      if (!sender || !recipient || sender.atw.terminate || recipient.atw.terminate) continue
+      const tasks = [sender.atw.current_task, recipient.atw.current_task]
       const signature = JSON.stringify([edge, ...tasks.map((task) => [task.seq, task.round, task.type, task.source_ref, task.ref_task])])
       resolved.set(edge.id, { edge, senderId: sender.id, recipientId: recipient.id, signature })
     }
@@ -710,10 +710,10 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     }
     const [marker = null, ...fallbacks] = markers
     const state = store.getState()
-    const previous = [state.mawHandoffMarker, ...(state.mawHandoffFallbacks ?? [])].filter(Boolean)
+    const previous = [state.atwHandoffMarker, ...(state.atwHandoffFallbacks ?? [])].filter(Boolean)
     if (previous.length === markers.length && previous.every((result, i) =>
       result.result_id === markers[i].result_id && result.phase === markers[i].phase)) return
-    mutateHandoff(() => store.setState({ mawHandoffMarker: marker, mawHandoffFallbacks: fallbacks }))
+    mutateHandoff(() => store.setState({ atwHandoffMarker: marker, atwHandoffFallbacks: fallbacks }))
   }
 
   function roleResultPhase(result) {
@@ -727,7 +727,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
 
   function showNextRoleNotices() {
     if (torn || roleNoticeTimer !== null) return
-    if (store.getState().mawMeta?.terminal != null) {
+    if (store.getState().atwMeta?.terminal != null) {
       for (const id of pendingRoleNotices) {
         const result = recentRoleResults.get(id)
         if (!result || !owesRoleNotice(result)) pendingRoleNotices.delete(id)
@@ -760,7 +760,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
   }
 
   function observeRoleHandoffs(state, { baseline = false, allowTerminalMotion = false } = {}) {
-    const meta = state.mawMeta
+    const meta = state.atwMeta
     if (state.integration !== 'dashboard' || meta === lastRoleSnapshot) return
     lastRoleSnapshot = meta
     const window = meta?.role_handoffs
@@ -778,18 +778,18 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       return
     }
 
-    const agentsByKey = new Map(Object.values(state.agents).filter((agent) => agent.mawMember)
-      .map((agent) => [agent.maw.key, agent]))
+    const agentsByKey = new Map(Object.values(state.agents).filter((agent) => agent.atwMember)
+      .map((agent) => [agent.atw.key, agent]))
     const activeDuties = window.active_duty_ids ? new Set(window.active_duty_ids) : null
     const windowResults = new Set(window.events.map((result) => result.result_id))
     const hasCurrentDuty = (result) => activeDuties ? activeDuties.has(result.duty_id)
       : window.coverage !== 'complete' || windowResults.has(result.result_id)
     const canShowNotice = (result) => agentsByKey.has(result.sender_member_id)
-      && agentsByKey.get(result.recipient_member_id)?.maw.role === 'manager' && hasCurrentDuty(result)
+      && agentsByKey.get(result.recipient_member_id)?.atw.role === 'manager' && hasCurrentDuty(result)
     const canInteract = (result) => {
       const sender = agentsByKey.get(result.sender_member_id)
       const recipient = agentsByKey.get(result.recipient_member_id)
-      return canShowNotice(result) && !sender.maw.terminate && !recipient.maw.terminate
+      return canShowNotice(result) && !sender.atw.terminate && !recipient.atw.terminate
     }
     const conflicts = new Set(window.events.filter((result) => roleResultKeys.has(result.result_id)
       && roleResultKeys.get(result.result_id) !== roleResultKey(result)).map((result) => result.result_id))
@@ -1004,7 +1004,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
           for (const id of [item.senderId, item.recipientId]) {
             const current = store.getState()
             const member = current.agents[id]
-            const desk = phaseOf(member.status) === 'task' || (current.mawMeta?.workflow != null && current.mawMeta?.terminal == null)
+            const desk = phaseOf(member.status) === 'task' || (current.atwMeta?.workflow != null && current.atwMeta?.terminal == null)
             walk(id, desk ? stableWorkSeat(member) : stableRestSeat(member), { behavior: 'idle', zoneBound: desk ? 'member' : 'meeting' })
           }
         })
@@ -1151,10 +1151,10 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     wanderTimer = setInterval(() => {
       if (torn) return
       const s = store.getState()
-      if (s.mawMeta?.quality === 'stale') return // channel stale — hold positions
+      if (s.atwMeta?.quality === 'stale') return // channel stale — hold positions
       // CR-8: after ALL work completes (terminal) the whole team — manager
       // included — free-roams the rest areas on every tick, no 90s threshold.
-      const freeRoam = s.mawMeta?.terminal != null
+      const freeRoam = s.atwMeta?.terminal != null
       // CR-11 standby relocation (workflowActive/standbyFlip hoisted above).
       // CR-3 audit runs EVERY tick (before the wander cadence gate): a WORKING
       // member stands at its own desk. Figures displaced by timeout bail-outs /
@@ -1163,10 +1163,10 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       // where the figure stands). The manager is skipped while a handover owns it.
       if (!freeRoam) {
         for (const agent of Object.values(s.agents)) {
-          if (!agent?.mawMember) continue
+          if (!agent?.atwMember) continue
           if (handoffParticipants.has(agent.id)) continue
           if (agent.isMoving || agent.journeyTarget || agent.inGroupEvent) continue
-          if (agent.maw?.role === 'manager' && managerBusy) continue
+          if (agent.atw?.role === 'manager' && managerBusy) continue
           if (phaseOf(agent.status) !== 'task') continue
           if (pendingEnter.has(agent.id)) continue // launch still queued — the stagger owns it (review P2: audit broke the entrance order)
           if ((breakUntil.get(agent.id) ?? 0) > Date.now()) continue // sanctioned CR-6/CR-8 break in progress
@@ -1191,7 +1191,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
         if (Math.random() >= WANDER_CHANCE) return
       }
       const candidates = wanderCandidates({
-        members: Object.values(s.agents).filter((a) => a?.mawMember && !handoffParticipants.has(a.id) && !openingMembers.has(a.id)),
+        members: Object.values(s.agents).filter((a) => a?.atwMember && !handoffParticipants.has(a.id) && !openingMembers.has(a.id)),
         workingSince,
         restingSince,
         freeRoam,
@@ -1213,12 +1213,12 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
         // resting member returns to the meeting-room chair. COMPLETED (terminal)
         // workflows are OFF DUTY: a done member's break always ends at its rest
         // seat (review P2: done members kept returning to their desks).
-        const workflowLive = store.getState().mawMeta?.workflow != null
-        const terminalLive = store.getState().mawMeta?.terminal != null
+        const workflowLive = store.getState().atwMeta?.workflow != null
+        const terminalLive = store.getState().atwMeta?.terminal != null
         const postIsDesk = working || (workflowLive && !terminalLive)
         const home = postIsDesk ? stableWorkSeat(current) : stableRestSeat(current)
         const back = working
-          ? { behavior: MAW_ROLE_WORK_BEHAVIOR[current.maw?.role] || 'typing', expression: 'normal', bubble: null }
+          ? { behavior: ATW_ROLE_WORK_BEHAVIOR[current.atw?.role] || 'typing', expression: 'normal', bubble: null }
           : { behavior: 'idle', expression: current.status === 'done' ? 'happy' : 'normal', bubble: null }
         walk(agent.id, home, { ...back, zoneBound: postIsDesk ? 'member' : 'meeting' })
         arriveThen(agent.id, 0, () => restorePresentation(agent.id))
@@ -1253,14 +1253,14 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
 
   function dispatch() {
     const s = store.getState()
-    if (s.mode !== 'maw') {
+    if (s.mode !== 'atw') {
       if (activeHandoffs.size || queuedHandoffs.size) clearFactualHandoffs({ stop: true })
       return
     }
-    const members = Object.values(s.agents).filter((a) => a?.mawMember)
-    const recovery = s.mawMeta?.dashboard_recovery ?? 0
-    const hydration = s.mawMeta?.dashboard_hydration ?? 0
-    const opening = s.mawMeta?.dashboard_opening ?? 0
+    const members = Object.values(s.agents).filter((a) => a?.atwMember)
+    const recovery = s.atwMeta?.dashboard_recovery ?? 0
+    const hydration = s.atwMeta?.dashboard_hydration ?? 0
+    const opening = s.atwMeta?.dashboard_opening ?? 0
     const openingBatch = resumeCurrent && opening !== lastOpening
     if (resumeCurrent && !openingBatch && (recovery !== lastRecovery || hydration !== lastHydration)) {
       lastRecovery = recovery
@@ -1292,9 +1292,9 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
         if (phaseOf(member.status) === 'task') workingSince.set(member.id, now)
         else restingSince.set(member.id, now)
       }
-      prevPostDesk = s.mawMeta?.workflow != null && s.mawMeta?.terminal == null
-      lastSeenQuality = s.mawMeta?.quality ?? null
-      lastSeenTerminal = s.mawMeta?.terminal != null
+      prevPostDesk = s.atwMeta?.workflow != null && s.atwMeta?.terminal == null
+      lastSeenQuality = s.atwMeta?.quality ?? null
+      lastSeenTerminal = s.atwMeta?.terminal != null
       return
     }
     if (openingBatch) {
@@ -1315,8 +1315,8 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       for (const id of Object.keys(prevPhase)) delete prevPhase[id]
       prevHandover.clear()
     }
-    const quality = s.mawMeta?.quality ?? null
-    const terminal = s.mawMeta?.terminal != null
+    const quality = s.atwMeta?.quality ?? null
+    const terminal = s.atwMeta?.terminal != null
     const enteringStale = quality === 'stale' && lastSeenQuality !== 'stale'
     const terminalChanged = terminal !== lastSeenTerminal
     const enteringTerminal = terminal && terminalChanged
@@ -1325,7 +1325,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     // the meeting room. The POST flip is evaluated only on a LIVE channel — a
     // stale arrival (or a stale mid-flip) must NOT launch relocations; the post
     // tracking stays frozen so recovery re-evaluates the flip (review P2).
-    const workflowActive = s.mawMeta?.workflow != null
+    const workflowActive = s.atwMeta?.workflow != null
     const postIsDeskNow = workflowActive && !terminal
     const standbyFlip = quality !== 'stale' && prevPostDesk !== null && postIsDeskNow !== prevPostDesk
     if (quality !== 'stale') prevPostDesk = postIsDeskNow
@@ -1384,7 +1384,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       let sweep = 0
       for (const member of members) {
         if (openingMembers.has(member.id)) continue
-        if (member.maw?.role === 'manager') continue
+        if (member.atw?.role === 'manager') continue
         if (phaseOf(member.status) !== 'rest') continue
         const agentId = member.id
         const readyAt = Date.now() + sweep * STAGGER_MS
@@ -1394,7 +1394,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     }
 
     // Channel stale (producer lease expired): the snapshot already rests the figures
-    // (buildMawMember), so no NEW walks — members hold where they are until a fresh
+    // (buildAtwMember), so no NEW walks — members hold where they are until a fresh
     // snapshot restores quality. prevPhase is intentionally kept: on recovery the
     // accumulated status diffs replay exactly once.
     if (quality === 'stale') return
@@ -1414,7 +1414,7 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
       if (Date.now() < (rel.readyAt ?? 0)) continue // stagger slot not due yet
       if (live.isMoving || live.journeyTarget || live.inGroupEvent) continue
       pendingRelocation.delete(agentId)
-      if (live.maw?.role === 'manager') continue
+      if (live.atw?.role === 'manager') continue
       if (phaseOf(live.status) !== 'rest') continue // the transition owns the walk
       const postIsDesk = workflowActive && !terminal
       const seat = postIsDesk ? stableWorkSeat(live) : stableRestSeat(live)
@@ -1430,11 +1430,11 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     const now = Date.now()
     let slotDeck = null
     const takeLaunchDelay = () => {
-      if (!slotDeck) slotDeck = mawLaunchDelays(members.length)
+      if (!slotDeck) slotDeck = atwLaunchDelays(members.length)
       return slotDeck.shift()
     }
     for (const member of members) {
-      const isManager = member.maw?.role === 'manager'
+      const isManager = member.atw?.role === 'manager'
       if (phaseOf(member.status) === 'task') {
         if (!workingSince.has(member.id)) workingSince.set(member.id, now)
         restingSince.delete(member.id)
@@ -1503,10 +1503,10 @@ export function startMawChoreography(store, { resumeCurrent = false, workSeatCac
     // the manager handover must fire even when the member never left the task phase).
     // Keyed by the plain agent id — pruneGoneMembers sweeps this map by id, so a
     // decorated key would be pruned every tick and re-enqueue the handover forever.
-    const structuredHandoffs = s.integration === 'dashboard' || s.mawMeta?.handoff_state != null
+    const structuredHandoffs = s.integration === 'dashboard' || s.atwMeta?.handoff_state != null
     for (const member of members) {
       if (structuredHandoffs || handoffParticipants.has(member.id)) continue
-      if (member.maw?.role === 'manager') continue
+      if (member.atw?.role === 'manager') continue
       if (member.status === 'awaiting-approval' && prevHandover.get(member.id) !== true) {
         prevHandover.set(member.id, true)
         // The deliverer returns to the stable work seat IMMEDIATELY — the manager's

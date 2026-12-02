@@ -238,7 +238,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
             {agentList.map((agent) => {
               const ext = externalStatus[agent.id]
               return (
-                <div key={agent.id} className="flex items-center gap-0.5 shrink-0" title={`${charName(agent.id, isDashboard ? agent.maw : null)}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
+                <div key={agent.id} className="flex items-center gap-0.5 shrink-0" title={`${charName(agent.id, isDashboard ? agent.atw : null)}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>
                   <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: agent.color }} />
                   <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: STATUS_COLORS[agent.status] || '#888' }} aria-hidden="true" />
                 </div>
@@ -264,7 +264,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
         <div className="mb-1 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-600 dark:text-gray-300" data-dashboard-sync={dashboardSync.state}>
           <span role="status" className="inline-flex flex-wrap items-center justify-center gap-2">
             <span title={dashboardSync.lastValidAt != null
-              ? `${t('maw.lastSample', 'Last sample')}: ${new Date(dashboardSync.lastValidAt).toLocaleTimeString()}`
+              ? `${t('atw.lastSample', 'Last sample')}: ${new Date(dashboardSync.lastValidAt).toLocaleTimeString()}`
               : undefined}>{t(`dashboard.${dashboardSync.state}`, dashboardSync.state)}</span>
             {dashboardSync.code && <span>{t(`dashboard.${dashboardSync.code}`, dashboardSync.code)}</span>}
             {['error', 'missing', 'stale'].includes(dashboardSync.state) && <button
@@ -466,7 +466,7 @@ export default function ControlPanel({ platform = 'browser', mode = 'full' }) {
           <div data-office-presence-rail="" role="group" aria-label={t('aria.agentStatuses', 'Agent statuses')} tabIndex={0}
             className="absolute inset-x-0 top-[calc(50%-0.5rem)] flex items-center gap-3 overflow-x-auto whitespace-nowrap leading-4 [scrollbar-width:thin]">
             {presence.rows.map(({ agent, ext, status }) => {
-              const name = charName(agent.id, isDashboard ? agent.maw : null)
+              const name = charName(agent.id, isDashboard ? agent.atw : null)
               const label = ext ? agentLineLabel(ext, t) : behaviorLabel(agent.behavior)
               return (
                 <div key={agent.id} className="flex items-center gap-1 shrink-0" title={`${name}: ${ext ? (blockedReasonLabel(ext) || taskChipLabel(ext.task) || ext.status) : agent.behavior}`}>

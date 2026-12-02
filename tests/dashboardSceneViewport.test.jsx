@@ -17,7 +17,7 @@ afterEach(() => useOfficeStore.setState(initial, true))
 describe('Dashboard scene viewport paint', () => {
   it.each(['playing', 'paused', 'ended'])('paints letterbox gutters during %s playback without changing scene geometry', (state) => {
     useOfficeStore.setState({ integration: 'dashboard', rosterMode: false,
-      dashboardHistory: { state }, agents: {}, mawMeta: null })
+      dashboardHistory: { state }, agents: {}, atwMeta: null })
     const html = renderToStaticMarkup(<PixelOffice />)
     const svg = html.match(/<svg\b[^>]*>/)[0]
     expect(svg).toContain('bg-[#F5F2EB] dark:bg-[#1a1814]')
@@ -38,26 +38,26 @@ describe('Dashboard scene viewport paint', () => {
 
 describe('Dashboard handoff announcements', () => {
   const marker = (result_id, phase) => ({ result_id, phase })
-  const phases = (html) => Array.from(html.matchAll(/data-maw-handoff-phase="([^"]+)"/g), ([, phase]) => phase)
+  const phases = (html) => Array.from(html.matchAll(/data-atw-handoff-phase="([^"]+)"/g), ([, phase]) => phase)
   const screenReaderStatus = '<div class="sr-only"><div role="status" aria-live="polite"'
 
   it('announces the primary and up to two distinct fallbacks without showing a popup', () => {
     const primary = marker('primary', 'submitted')
-    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', rosterMode: false, agents: {}, mawMeta: {},
-      mawHandoffMarker: primary,
-      mawHandoffFallbacks: [primary, marker('second', 'consumed'), marker('third', 'blocked'), marker('fourth', 'consumed')],
+    useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', rosterMode: false, agents: {}, atwMeta: {},
+      atwHandoffMarker: primary,
+      atwHandoffFallbacks: [primary, marker('second', 'consumed'), marker('third', 'blocked'), marker('fourth', 'consumed')],
     })
     const html = renderToStaticMarkup(<PixelOffice />)
     expect(phases(html)).toEqual(['submitted', 'consumed', 'blocked'])
     expect(html).toContain(screenReaderStatus)
-    useOfficeStore.setState({ mawMeta: { quality: 'stale' } })
+    useOfficeStore.setState({ atwMeta: { quality: 'stale' } })
     expect(phases(renderToStaticMarkup(<PixelOffice />))).toEqual([])
   })
 
   it('announces only the replay step result without showing a popup', () => {
-    useOfficeStore.setState({ mode: 'maw', integration: 'dashboard', rosterMode: false, agents: {},
-      mawMeta: { dashboard_history: true }, mawHandoffMarker: marker('primary', 'submitted'),
-      mawHandoffFallbacks: [marker('second', 'submitted')],
+    useOfficeStore.setState({ mode: 'atw', integration: 'dashboard', rosterMode: false, agents: {},
+      atwMeta: { dashboard_history: true }, atwHandoffMarker: marker('primary', 'submitted'),
+      atwHandoffFallbacks: [marker('second', 'submitted')],
       dashboardHistoryPresentation: { role_handoff: { result_id: 'history', consumed_at: '2026-11-30T12:00:00Z' } },
     })
     const html = renderToStaticMarkup(<PixelOffice />)

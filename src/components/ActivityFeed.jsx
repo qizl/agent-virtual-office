@@ -34,11 +34,11 @@ export default function ActivityFeed({ mode = 'full' }) {
   const toggleRef = useRef(null)
   const dashboard = useOfficeStore((s) => s.integration === 'dashboard')
   const roleDetailOpen = useOfficeStore((s) => s.integration === 'dashboard' && Boolean(s.agents[s.selectedAgent]))
-  const taskDuties = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' ? s.mawMeta?.duty_list : null)
-  const stale = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.mawMeta?.quality === 'stale')
-  const replay = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.mawMeta?.dashboard_history)
+  const taskDuties = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' ? s.atwMeta?.duty_list : null)
+  const stale = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.atwMeta?.quality === 'stale')
+  const replay = useOfficeStore((s) => !collapsed && s.integration === 'dashboard' && s.atwMeta?.dashboard_history)
   const revision = useOfficeStore((s) => !collapsed && s.integration === 'dashboard'
-    ? (s.mawMeta?.duty_revision ?? s.mawMeta?.seq ?? null) : null)
+    ? (s.atwMeta?.duty_revision ?? s.atwMeta?.seq ?? null) : null)
   const binding = useMemo(() => detectIntegrationConfig(), [])
   // AVO-141: source the REAL-events eventFeed (FEED_ORIGINS = hook/event/inferred), NOT the all-origins
   // activityLog. The old source surfaced organic officeLife theater (the 8-50/min behavior ticks) PLUS an
@@ -191,7 +191,7 @@ export default function ActivityFeed({ mode = 'full' }) {
 function TaskDutyEntry({ entry }) {
   const [titleAnchor, setTitleAnchor] = useState(null)
   const verdict = entry.verdict && !['superseded', 'skipped'].includes(entry.status) ? entry.verdict : null
-  const badge = verdict ? t(`maw.reviewVerdict.${verdict}`) : dutyPhaseLabel(entry.status)
+  const badge = verdict ? t(`atw.reviewVerdict.${verdict}`) : dutyPhaseLabel(entry.status)
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
   const title = clipboardDutyTitle(entry.seq, entry.work_title)
   return (
@@ -199,7 +199,7 @@ function TaskDutyEntry({ entry }) {
       data-dashboard-duty={entry.status}>
       <span className="flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
         <span aria-hidden="true" className="shrink-0">▤</span>
-        <span className="truncate" data-maw-duty-title=""
+        <span className="truncate" data-atw-duty-title=""
           onPointerEnter={({ currentTarget }) => {
             if (currentTarget.scrollWidth > currentTarget.clientWidth) setTitleAnchor(currentTarget)
           }}
@@ -213,7 +213,7 @@ function TaskDutyEntry({ entry }) {
 }
 
 function dutyPhaseLabel(status) {
-  return ['superseded', 'skipped'].includes(status) ? t(`activityFeed.${status}`) : t(`maw.dutyPhase.${status}`)
+  return ['superseded', 'skipped'].includes(status) ? t(`activityFeed.${status}`) : t(`atw.dutyPhase.${status}`)
 }
 
 function ActivityEntry({ entry, now }) {

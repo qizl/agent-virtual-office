@@ -9,7 +9,7 @@ import json
 import unittest
 
 import fixtures
-from fixtures import maw_office, member_by_role
+from fixtures import atw_office, member_by_role
 
 
 class ProjectionTest(unittest.TestCase):
@@ -17,7 +17,7 @@ class ProjectionTest(unittest.TestCase):
         for title in ("Detailed delivery workflow " + "x" * 93, "😀" * 120):
             with self.subTest(title_units=len(title.encode("utf-16-le")) // 2):
                 root = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1)])
-                path = root / fixtures.RUNTIME_REL / "maw-synth-001" / "workflow.json"
+                path = root / fixtures.RUNTIME_REL / "atw-synth-001" / "workflow.json"
                 workflow = json.loads(path.read_text())
                 long_node = "review-" + ("current-delivery-" * 5).rstrip("-")
                 workflow["selection"]["title"] = title
@@ -25,9 +25,9 @@ class ProjectionTest(unittest.TestCase):
                 workflow["nodes"] = {long_node: {"status": "pending"}}
                 fixtures.write(path, workflow)
                 original = json.loads(path.read_text())
-                snapshot = maw_office.projection.read_snapshot(root, "maw-synth-001", now=1000)
+                snapshot = atw_office.projection.read_snapshot(root, "atw-synth-001", now=1000)
                 self.assertLessEqual(len(snapshot["workflow"].encode("utf-16-le")) // 2, 200)
-                self.assertTrue(snapshot["workflow"].startswith("MAW "))
+                self.assertTrue(snapshot["workflow"].startswith("ATW "))
                 self.assertFalse(any(0xD800 <= ord(char) <= 0xDFFF for char in snapshot["workflow"]))
                 self.assertEqual(json.loads(path.read_text()), original)
                 self.assertEqual(member_by_role(snapshot["members"], "executor")["current_task"]["source_ref"],
@@ -36,14 +36,14 @@ class ProjectionTest(unittest.TestCase):
 
     def test_producer_workflow_budget_does_not_weaken_snapshot_validator(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp())
-        snapshot = maw_office.projection.read_snapshot(root, "maw-synth-001", now=1000)
+        snapshot = atw_office.projection.read_snapshot(root, "atw-synth-001", now=1000)
         snapshot["workflow"] = "😀" * 101
-        with self.assertRaises(maw_office.BridgeError) as error:
-            maw_office.projection.validate_snapshot(snapshot)
+        with self.assertRaises(atw_office.BridgeError) as error:
+            atw_office.projection.validate_snapshot(snapshot)
         self.assertEqual(error.exception.code, "invalid-snapshot")
 
     def test_display_budget_preserves_exact_boundary_and_unicode_characters(self):
-        display = maw_office.projection._display_text
+        display = atw_office.projection._display_text
         for original in ("Short workflow", "x" * 200, "x" * 198 + "😀"):
             self.assertEqual(display(original), original)
         self.assertEqual(display("x" * 199 + "😀"), "x" * 199)
@@ -66,8 +66,8 @@ class ProjectionTest(unittest.TestCase):
             executor_terminate="confirmed",
             reviewer_terminate="confirmed",
         )
-        state = maw_office.read_runtime_state(root, "maw-synth-001")
-        snapshot = maw_office.build_snapshot(state, "producer-test", 1, 1000)
+        state = atw_office.read_runtime_state(root, "atw-synth-001")
+        snapshot = atw_office.build_snapshot(state, "producer-test", 1, 1000)
         self.assertEqual(snapshot["terminal"], "cancelled")
         executor = member_by_role(snapshot["members"], "executor")
         reviewer = member_by_role(snapshot["members"], "reviewer")
@@ -88,8 +88,8 @@ class ProjectionTest(unittest.TestCase):
             executor_tasks=[fixtures.task(1, "dev", "in-progress")],
             reviewer_tasks=[fixtures.task(2, "review", "in-progress", ref_task="executor-1/task-001")],
         )
-        state = maw_office.read_runtime_state(root, "maw-synth-001")
-        snapshot = maw_office.build_snapshot(state, "p", 1, 1000)
+        state = atw_office.read_runtime_state(root, "atw-synth-001")
+        snapshot = atw_office.build_snapshot(state, "p", 1, 1000)
         executor = member_by_role(snapshot["members"], "executor")
         reviewer = member_by_role(snapshot["members"], "reviewer")
         manager = member_by_role(snapshot["members"], "manager")
@@ -112,7 +112,7 @@ class ProjectionTest(unittest.TestCase):
             executor_tasks=[fixtures.task(1, "dev", "review-passed")],
             reviewer_tasks=[fixtures.task(2, "review", "review-passed", ref_task="executor-1/task-001")],
         )
-        snapshot = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
+        snapshot = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
         manager = member_by_role(snapshot["members"], "manager")
         self.assertEqual(manager["status"], "awaiting-approval")
 
@@ -124,7 +124,7 @@ class ProjectionTest(unittest.TestCase):
             executor_tasks=[fixtures.task(1, "dev", "review-failed")],
             reviewer_tasks=[fixtures.task(2, "review", "review-failed", ref_task="executor-1/task-001", verdict="fail")],
         )
-        snapshot = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
+        snapshot = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
         executor = member_by_role(snapshot["members"], "executor")
         reviewer = member_by_role(snapshot["members"], "reviewer")
         self.assertEqual(executor["status"], "blocked")
@@ -141,7 +141,7 @@ class ProjectionTest(unittest.TestCase):
             executor_tasks=[fixtures.task(1, "dev", "review-failed", round_=1),
                             fixtures.task(2, "dev", "in-progress", round_=2)],
         )
-        snapshot = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
+        snapshot = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
         executor = member_by_role(snapshot["members"], "executor")
         self.assertEqual(executor["status"], "working")
         self.assertIn("round 2", executor["label"])
@@ -153,7 +153,7 @@ class ProjectionTest(unittest.TestCase):
                           "evaluate": {"status": "pending"}, "shutdown": {"status": "pending"}},
             executor_tasks=[fixtures.task(1, "dev", "dev-complete")],
         )
-        snapshot = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
+        snapshot = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
         self.assertEqual(member_by_role(snapshot["members"], "executor")["status"], "awaiting-approval")
 
         root2 = fixtures.build_runtime(
@@ -163,7 +163,7 @@ class ProjectionTest(unittest.TestCase):
             executor_tasks=[fixtures.task(1, "dev", "review-passed")],
             reviewer_tasks=[fixtures.task(2, "review", "review-passed", ref_task="executor-1/task-001")],
         )
-        snapshot2 = maw_office.build_snapshot(maw_office.read_runtime_state(root2, "maw-synth-001"), "p", 1, 1000)
+        snapshot2 = atw_office.build_snapshot(atw_office.read_runtime_state(root2, "atw-synth-001"), "p", 1, 1000)
         self.assertEqual(member_by_role(snapshot2["members"], "executor")["status"], "done")
 
     def test_completed_with_findings_is_not_all_green(self):
@@ -172,7 +172,7 @@ class ProjectionTest(unittest.TestCase):
             manifest_status="completed-with-findings",
             executor_tasks=[fixtures.task(1, "dev", "review-passed")],
         )
-        snapshot = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
+        snapshot = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
         self.assertEqual(snapshot["terminal"], "completed-with-findings")
         manager = member_by_role(snapshot["members"], "manager")
         self.assertIn("带问题", manager["label"])
@@ -185,15 +185,15 @@ class ProjectionTest(unittest.TestCase):
                           "evaluate": {"status": "pending"}, "shutdown": {"status": "pending"}},
             executor_tasks=[fixtures.task(1, "dev", "review-failed")],
         )
-        state = maw_office.read_runtime_state(root, "maw-synth-001")
-        snapshot = maw_office.build_snapshot(state, "p", 1, 1000)
+        state = atw_office.read_runtime_state(root, "atw-synth-001")
+        snapshot = atw_office.build_snapshot(state, "p", 1, 1000)
         executor = member_by_role(snapshot["members"], "executor")
         self.assertEqual(executor["status"], "blocked")  # never mapped to pass/success
 
     def test_member_ids_are_stable_opaque_hashes_without_raw_paths(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1, "dev", "in-progress")])
-        s1 = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 1, 1000)
-        s2 = maw_office.build_snapshot(maw_office.read_runtime_state(root, "maw-synth-001"), "p", 2, 2000)
+        s1 = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 1, 1000)
+        s2 = atw_office.build_snapshot(atw_office.read_runtime_state(root, "atw-synth-001"), "p", 2, 2000)
         self.assertEqual(s1["members"][0]["id"], s2["members"][0]["id"])
         self.assertRegex(s1["members"][0]["id"], r"^[A-Za-z0-9_-]{12}$")
         for m in s1["members"]:
@@ -201,10 +201,10 @@ class ProjectionTest(unittest.TestCase):
 
     def test_missing_workflow_definition_is_stated_not_invented(self):
         root = fixtures.build_runtime(fixtures.uuid_tmp(), executor_tasks=[fixtures.task(1, "dev", "in-progress")])
-        (root / fixtures.RUNTIME_REL / "maw-synth-001" / "workflow.json").write_text(
-            json.dumps({"schema": "maw.workflow/1", "nodes": {}}), encoding="utf-8")
-        state = maw_office.read_runtime_state(root, "maw-synth-001")
-        snapshot = maw_office.build_snapshot(state, "p", 1, 1000)
+        (root / fixtures.RUNTIME_REL / "atw-synth-001" / "workflow.json").write_text(
+            json.dumps({"schema": "atw.workflow/1", "nodes": {}}), encoding="utf-8")
+        state = atw_office.read_runtime_state(root, "atw-synth-001")
+        snapshot = atw_office.build_snapshot(state, "p", 1, 1000)
         self.assertIn("未提供工作流定义", snapshot["workflow"])
 
 
