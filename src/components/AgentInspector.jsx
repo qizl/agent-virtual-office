@@ -331,7 +331,7 @@ export default function AgentInspector() {
               {t('maw.staleInspector', 'Last recorded snapshot · stale')}
             </text>}
             {dutyFacts && <text x={10} y={currentHeadingY} fontSize={CARD.type.row} fontFamily={CARD.font} fontWeight="600" fill={CARD.ink}>
-              {isManager ? `${t('maw.pendingDuties')} (${dutyFacts.total})` : t('maw.currentDuties')}
+              {t(isManager ? 'maw.pendingDuties' : 'maw.currentDuties')}
             </text>}
             {currentHeight > 0 && (
               <foreignObject x={10} y={currentListY} width={W - 20} height={currentHeight}>

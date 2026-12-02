@@ -163,11 +163,11 @@ export default function ActivityFeed({ mode = 'full' }) {
               <div className="px-3 py-5 text-center text-xs text-gray-400 dark:text-gray-500">
                 {emptyText}
               </div>
-            ) : (
-              entries.map((entry) => dashboard
-                ? <TaskDutyEntry key={entry.id} entry={entry} />
-                : <ActivityEntry key={entry.id} entry={entry} now={now} />)
-            )}
+            ) : dashboard ? (
+              <div className="grid grid-cols-[minmax(2rem,1fr)_max-content_max-content] gap-x-2">
+                {entries.map((entry) => <TaskDutyEntry key={entry.id} entry={entry} />)}
+              </div>
+            ) : entries.map((entry) => <ActivityEntry key={entry.id} entry={entry} now={now} />)}
             {retry && (
               <div className="px-3 py-2 text-xs">
                 <p>{t(paging.error === 'cursor-unavailable' ? 'activityFeed.cursorUnavailable' : 'activityFeed.dashboardUnavailable')}</p>
@@ -195,7 +195,7 @@ function TaskDutyEntry({ entry }) {
   const tone = verdict ? verdict === 'fail' ? 'blocked' : 'consumed' : entry.status
   const title = clipboardDutyTitle(entry.seq, entry.work_title)
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,22%)_7rem] items-center gap-x-2 border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
+    <div className="col-span-full grid grid-cols-subgrid items-center border-b border-gray-100 px-3 py-1.5 text-[11px] leading-snug last:border-0 dark:border-gray-800"
       data-dashboard-duty={entry.status}>
       <span className="flex min-w-0 items-center gap-1 text-xs font-semibold text-gray-800 dark:text-gray-100">
         <span aria-hidden="true" className="shrink-0">▤</span>
@@ -206,7 +206,7 @@ function TaskDutyEntry({ entry }) {
           onPointerLeave={() => setTitleAnchor(null)}>{title}</span>
         {titleAnchor && <DutyTitleTooltip anchor={titleAnchor} />}
       </span>
-      <span className="truncate text-right text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
+      <span className="whitespace-nowrap text-right text-gray-600 dark:text-gray-300" title={entry.actor_member_id}>{entry.actor_member_id}</span>
       <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-0.5 font-medium ${DUTY_STATUS_TEXT[tone]} ${dutyBadgeStyle[tone]}`}>{badge}</span>
     </div>
   )
